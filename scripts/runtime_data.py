@@ -133,6 +133,14 @@ def destination(root, name):
 
 
 def pack(root):
+    if __package__:
+        from .final_result import require_final_hash
+    else:
+        try:
+            from scripts.final_result import require_final_hash
+        except ModuleNotFoundError:
+            from final_result import require_final_hash
+    require_final_hash(root,sha(root/'output/gaehwasan/results.json'))
     names = list(FIXED_FILES)
     for directory in CACHE_DIRS:
         names.extend(p.relative_to(root).as_posix() for p in (root / directory).rglob("*.json"))
@@ -197,6 +205,15 @@ def restore(root, install=False):
         if sha(root / name) != manifest["configs"].get(name):
             raise ValueError(f"고정된 입력 설정이 다릅니다: {name}")
     entries = manifest["files"]
+    if __package__:
+        from .final_result import require_final_hash
+    else:
+        try:
+            from scripts.final_result import require_final_hash
+        except ModuleNotFoundError:
+            from final_result import require_final_hash
+    recorded=next((item for item in entries if item["path"]=="output/gaehwasan/results.json"),{})
+    require_final_hash(root,recorded.get("sha256"))
     expected = {item["path"]: item for item in entries}
     if len(expected) != len(entries) or not set(FIXED_FILES).issubset(expected):
         raise ValueError("실행 데이터 목록이 중복되었거나 필수 파일이 없습니다.")

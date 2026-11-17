@@ -92,6 +92,11 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
             activation.get('implementation_sha256')!=source.get('implementation_sha256') or
             not activation.get('activated')):
         raise ValueError('저장 결과와 활성화 검증 기록이 일치하지 않습니다.')
+    if __package__:
+        from .final_result import require_final_result
+    else:
+        from final_result import require_final_result
+    final=require_final_result(root,raw)
     if source['summary']['count']!=len(source['agents']):
         raise ValueError('저장 결과의 인원 정보가 다릅니다.')
     output.mkdir(parents=True,exist_ok=True)
@@ -116,6 +121,8 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
                 lambda m:m[0] if re.search(r'\bdisabled\b',m[1]) else m[1]+' disabled>',html)
     html=html.replace('<script src="./gaehwasan.js','<script src="./pages_replay.js"></script><script src="./gaehwasan.js')
     html=html.replace('로컬 Gemma 4 E2B','저장된 개인별 판단')
+    html=re.sub(r'(<select\b[^>]*id="agentCount"[^>]*>).*?(</select>)',r'\g<1><option selected>100</option>\2',html,flags=re.S)
+    html=re.sub(r'(<select\b[^>]*id="fireMode"[^>]*>).*?(</select>)',r'\g<1><option value="fds" selected>5호선 열차 화재</option>\2',html,flags=re.S)
     importmap=re.search(r'<script type="importmap">(.*?)</script>',html).group(1)
     security='<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="'+csp(importmap)+'">'
     html=html.replace('<head>','<head>\n  '+security)
@@ -130,6 +137,7 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
     write(output,'.nojekyll','')
     info={'source_artifact_sha256':sha(raw),'summary':source['summary'],
           'read_only':True,'external_services':False}
+    if final:info['source_run_id']=final['run_id']
     if source_revision:
         info['source_revision']=source_revision
     write(output,'build-info.json',json.dumps(info,ensure_ascii=False,indent=2)+'\n')

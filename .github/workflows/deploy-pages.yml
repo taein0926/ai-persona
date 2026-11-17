@@ -31,7 +31,7 @@ jobs:
       - name: 공개 내보내기 회귀 검사
         run: |
           python -m pip install --disable-pip-version-check pytest==8.4.2
-          python -m pytest tests/test_pages_export.py
+          python -m pytest tests/test_pages_export.py tests/test_final_result.py
       - name: JavaScript 구문 검사
         run: |
           node --check pages_replay.js

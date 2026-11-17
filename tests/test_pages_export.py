@@ -124,3 +124,22 @@ def test_tracked_secret_file_is_rejected_even_before_scanner_runs(tmp_path,monke
     monkeypatch.setattr('scripts.check_pages_security.subprocess.run',lambda *a,**kw:Files())
     (tmp_path/'.env').write_text('local setting')
     with pytest.raises(ValueError,match='개인키'):list(source_files(tmp_path))
+
+
+def test_pinned_run_survives_display_changes_and_blocks_other_results(tmp_path):
+    root,source,activation=fixture(tmp_path);out=tmp_path/'site'
+    (root/'configs').mkdir()
+    spec={'run_id':'20261103T120134','artifact_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
+          'summary':recorded()['summary']}
+    (root/'configs/final_result.json').write_text(json.dumps(spec))
+    build(root,out,source,activation)
+    assert json.loads((out/'build-info.json').read_text())['source_run_id']=='20261103T120134'
+    html=(out/'index.html').read_text(encoding='utf8')
+    assert '200명' not in html and 'stair_fire' not in html and 'durationSeconds' not in html
+    changed=recorded();changed['agents'][0]['segments'][0]['from']['x']=.5
+    source.write_text(json.dumps(changed))
+    activation.write_text(json.dumps({'activated':True,'artifact_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
+                                      'implementation_sha256':'recorded-code'}))
+    rejected=tmp_path/'rejected'
+    with pytest.raises(ValueError,match='최종 보존 결과'):build(root,rejected,source,activation)
+    assert not rejected.exists()

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "run_id": "20261103T120134",
+  "retention": "permanent",
+  "artifact_sha256": "a74dcac1bbf341bda11fd32fc1d601a06ff134c3b57e364740bef0703a4f40ff",
+  "summary": {
+    "count": 100,
+    "all_evacuated": false,
+    "completed_count": 95,
+    "incapacitated_count": 0,
+    "total_time_s": 600.0,
+    "mean_wait_s": 0.23000000000000007,
+    "exit_split": {
+      "E_1_out": 38,
+      "E_2_out": 57
+    }
+  },
+  "scenario": "기존 5호선 열차 화재",
+  "runtime_result": "output/gaehwasan/results.json",
+  "automatic_recomputation": false
+}
