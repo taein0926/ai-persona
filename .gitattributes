@@ -1,4 +1,2 @@
-# 파일 해시로 검증하는 계산 입력의 줄바꿈을 모든 운영체제에서 보존합니다.
-* text=auto eol=lf
-*.zip binary
-runtime/*.part[0-9][0-9][0-9] binary
+# 분석 원본 보고서는 줄바꿈까지 원본 바이트를 보존합니다.
+docs/analysis/** -text whitespace=cr-at-eol
