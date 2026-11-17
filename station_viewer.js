@@ -2,10 +2,10 @@
 const $ = id => document.getElementById(id);
 const ns = 'http://www.w3.org/2000/svg';
 const state = {data: null, hasResults: false, time: 0, playing: false, selected: null, frame: null, last: null, dirty: false};
-const labels = {pre_moving: '대피 전 대기', walking: '대피중', waiting: '판단 후 대기', queueing: '통로 진입 대기', on_stairs: '계단 이동', on_gate:'개찰구 통과', evacuated: '지상 도착', incapacitated:'가스 노출로 대피 불능',visibility_blocked:'시야 확보 불가'};
+const labels = {pre_moving: '대피 전 대기', walking: '대피중', waiting: '판단 후 대기', queueing: '통로 진입 대기', on_stairs: '계단 이동', on_gate:'개찰구 통과', evacuated: '대피 완료', incapacitated:'가스 노출로 대피 불능',visibility_blocked:'시야 확보 불가'};
 const liveStatsLabels = {pre_moving:'대피 전',evacuating:'대피중',evacuated:'대피 완료',incapacitated:'대피 불능'};
 const colors = {pre_moving: '#e6d68d', walking: '#74e0bb', waiting: '#efb35d', queueing: '#efb35d', on_stairs: '#91baff', on_gate: '#74e0bb', evacuated: '#6c9691', incapacitated:'#b91c1c',visibility_blocked:'#ff4e88'};
-const actionLabels = {continue: '계속 이동', hurry: '서두르기', wait: '2초 기다리기', reroute: '다른 계단으로 우회', overtaking:'추월 시도',overtake:'추월 시도'};
+const actionLabels = {continue: '계속 이동', hurry: '서두르기', wait: '2초 기다리기', reroute: '다른 경로로 우회', overtaking:'추월 시도',overtake:'추월 시도'};
 function el(tag, attrs = {}, text = '') {
   const node = document.createElement(tag);
   Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
@@ -382,7 +382,7 @@ function showResults(data) {
       const card=el('div',{class:'result-card'});
       card.append(el('small',{},label),el('strong',{},value??'—'),el('em',{},'명'));grid.append(card);
     }
-    $('metrics').append(el('h3',{},'최종 결과'),grid);
+    $('metrics').append(grid);
   }
   // Round the control endpoint up; browsers may truncate arbitrary float maxima.
   const duration=data.replay_duration_s||summary?.total_time_s||0;

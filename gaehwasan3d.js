@@ -9,6 +9,7 @@ window.station3D = api;
 let renderer, scene, floorDepthScene, floorDepthRoot, structureScene, structureRoot, camera, controls, root, data, people=new Map(), paths=new Map();
 const separation=2.5;
 let selectionScene,selectionBody,labelScene,labelRoot;
+let facilityTarget=null;
 let volumeOpacity=1;
 // 승강장을 수평으로 두고 계단·출구가 위에 보이는 공통 시작 시점.
 const HOME_VIEW={target:[107.4,19,-21],offset:[-10,24,-145],zoom:1.94};
@@ -122,8 +123,9 @@ function buildStairs(s) {
       }
     }
   }
-  if(s.kind==='exit') {
-    const badge=label(s.id==='E_1'?'1번 출구':'2번 출구','#4b3e00','#ffdd54');
+  if(s.kind==='exit'){
+    const badge=label(stationFacilityLabel(s.id),'#4b3e00','#ffdd54');
+    badge.userData.facilityId=s.id;
     badge.position.copy(points.at(-1)).add(new THREE.Vector3(0,3,0));labelRoot.add(badge);
   }
 }
@@ -219,6 +221,18 @@ function updateLabels() {
   root.traverse(n=>{if(n.userData.label)n.scale.set(n.userData.labelWidth*25*units,25*units,1);});
   labelRoot?.traverse(n=>{if(n.userData.label)n.scale.set(n.userData.labelWidth*25*units,25*units,1);});
   selectionScene?.traverse(n=>{if(n.userData.label)n.scale.set(n.userData.labelWidth*25*units,25*units,1);});
+  // 출구 이름이 겹치면 현재 목표를 가장 먼저 표시한다.
+  const occupied=[],badges=labelRoot.children.filter(n=>n.userData.facilityId);
+  badges.sort((a,b)=>Number(b.userData.facilityId===facilityTarget)-Number(a.userData.facilityId===facilityTarget));
+  for(const badge of badges){
+    const selected=badge.userData.facilityId===facilityTarget,p=badge.position.clone().project(camera);
+    const x=(p.x+1)*host.clientWidth/2,y=(1-p.y)*host.clientHeight/2,w=badge.userData.labelWidth*25;
+    const rect={left:x-w/2-3,right:x+w/2+3,top:y-15,bottom:y+15};
+    badge.visible=p.z>=-1&&p.z<=1&&rect.right>0&&rect.left<host.clientWidth&&rect.bottom>0&&rect.top<host.clientHeight
+      &&(selected||!occupied.some(r=>rect.left<r.right&&rect.right>r.left&&rect.top<r.bottom&&rect.bottom>r.top));
+    badge.material.color.set(selected?'#ffe09a':'#ffffff');
+    if(badge.visible)occupied.push(rect);
+  }
 }
 function render() {
   if(!api.ready||!root)return;updateLabels();renderer.clear();renderer.render(scene,camera);
@@ -418,6 +432,8 @@ api.update=(result,time,selected)=>{
   if(!api.ready)return;
   if(data!==result){api.init(result);return;}
   const active=result.agents.find(a=>a.agent_id===selected);let q=null;
+  const activePosition=active?position(active,time):null;
+  facilityTarget=activePosition&&!['evacuated','incapacitated','pre_moving'].includes(activePosition.status)?stationFacilityId(privateCurrentTarget(active,activePosition,time)):null;
   for(const a of result.agents) {
     const info=pointFor(a,time),g=people.get(a.agent_id);g.visible=!!info.point;
     if(info.point)g.position.copy(info.point);
