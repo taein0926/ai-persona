@@ -1,4 +1,4 @@
-"""Qwen chooses intent from trait levels and personal observations and memory."""
+"""Gemma chooses intent from trait levels and personal observations and memory."""
 import hashlib
 import json
 import os

@@ -99,14 +99,15 @@ class PrivateController:
     policy_versions=VERSIONS
     def __init__(self,agents,areas,stairs,nodes,runtime,fire,mode,cache_dir,provider=None,seed=None,physical_config=None,profile_method=None):
         self.areas,self.stairs,self.nodes,self.runtime=areas,stairs,nodes,runtime
+        mode='gemma' if mode=='qwen' else mode
         self.mode=mode;self.provider=provider
-        try:self.decision_workers=int(os.environ.get('PERSONA_EVAC_DECISION_WORKERS','2')) if mode=='qwen' else 1
+        try:self.decision_workers=int(os.environ.get('PERSONA_EVAC_DECISION_WORKERS','2')) if mode=='gemma' else 1
         except ValueError:raise ValueError('PERSONA_EVAC_DECISION_WORKERS는 1~16 사이의 정수여야 합니다.') from None
         if not 1<=self.decision_workers<=16:
             raise ValueError('PERSONA_EVAC_DECISION_WORKERS는 1~16 사이의 정수여야 합니다.')
         self.decision_wall_s=0.0
         self.fire=fire;self.physical_config=physical_config
-        if mode=='qwen' and provider is None:self.provider=PrivateDecisions(cache_dir)
+        if mode=='gemma' and provider is None:self.provider=PrivateDecisions(cache_dir)
         local=getattr(self.provider,'local',None)
         self.profiles_provider=ExperimentalProfiles(Path(os.environ.get('PERSONA_EVAC_OUTPUT','output'))/'gaehwasan'/'private_profile_cache',local,seed,method=profile_method)
         self.profiles=self.profiles_provider.prepare(agents)
@@ -282,7 +283,7 @@ class PrivateController:
         try:
             if self.decision_workers==1 or len(batch)<=1:
                 return [self._decide_one(o) for o in batch]
-            with ThreadPoolExecutor(max_workers=min(self.decision_workers,len(batch)),thread_name_prefix='private-qwen') as executor:
+            with ThreadPoolExecutor(max_workers=min(self.decision_workers,len(batch)),thread_name_prefix='private-gemma') as executor:
                 # Collect every response before changing physics, knowledge or memory.
                 # map retains input order even when responses finish out of order.
                 return list(executor.map(self._decide_one,batch))
@@ -308,7 +309,7 @@ class PrivateController:
                     critical=(smoke_order[h['smoke']]>smoke_order[old['smoke']] and smoke_order[h['smoke']]>=2 or
                               heat_order[h['heat']]>heat_order[old['heat']] and heat_order[h['heat']]>=3)
                     if critical:mind.pending.add('critical_risk')
-                if self.mode=='qwen' and 'critical_risk' in mind.pending and abs(now-round(now))<1e-6:
+                if self.mode=='gemma' and 'critical_risk' in mind.pending and abs(now-round(now))<1e-6:
                     batch.append(self.observation(r,now,sorted(mind.pending)))
                 continue
             if now-space.last_sense>=SENSOR['refresh_s']-1e-6 or r['floor']!=getattr(space,'sensed_floor',None) or space.last_sense<0:
@@ -322,7 +323,7 @@ class PrivateController:
                 key=(r['target'],r.get('entry_lane'));mind.failed_lanes[key]=mind.failed_lanes.get(key,0)+1;r['lane_failure_at']=now
             if not r.get('passing') and r['phase']!='waiting' and (now>=r.get('navigation_after',0) or math.dist(r['pos'],r['goal'])<.65):
                 self.update_navigation(r,now);r['navigation_after']=now+.5
-            if self.mode=='qwen' and abs(now-round(now))<1e-6:
+            if self.mode=='gemma' and abs(now-round(now))<1e-6:
                 events=mind.events_private(r,now)
                 if events:batch.append(self.observation(r,now,events))
         if not batch:return

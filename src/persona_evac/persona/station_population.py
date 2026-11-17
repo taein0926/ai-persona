@@ -115,7 +115,7 @@ def prepare_population(snapshot: Path, empirical_path: Path, output: Path, provi
                        "pre_movement_s": empirical.response_time_s, "desired_speed_mps": empirical.desired_speed_mps})
         print(json.dumps({"prepared_personas": slot+1, "total": len(profiles)}, ensure_ascii=False), flush=True)
     payload = {"schema_version": "station-personas-2", "experiment_id": "station-unique-nemotron",
-               "backend": "nemotron_qwen_empirical", "variants": {"C": agents},
+               "backend": "nemotron_gemma_empirical", "variants": {"C": agents},
                "assignment_manifest_hash": sha256_value([p.uuid for p in profiles]),
                "provenance": {"snapshot": metadata, "snapshot_path": str(snapshot),
                               "snapshot_sha256": sha256_file(snapshot), "empirical_source_hash": sha256_file(empirical_path),

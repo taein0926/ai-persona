@@ -34,7 +34,7 @@ atomic_json(status,{'phase':'100명 실제 로컬 추론 진행 중','started_at
 started=time.perf_counter()
 try:
     run_station(Path('output/gaehwasan/persona_source.json'),Path('configs/scenarios/gaehwasan.json'),target,
-                qwen=True,agent_count=100,fire=True,experiment_seed=POLICY['experiment_seed'],duration_s=600)
+                gemma=True,agent_count=100,fire=True,experiment_seed=POLICY['experiment_seed'],duration_s=600)
     assert all(sha(p)==h for p,h in protected_hashes.items()),'보존 대상 자료가 변경되었습니다.'
     assert all(sha(p)==h for p,h in code.items()),'실행 중 코드가 변경되었습니다.'
     result=json.loads(target.read_text(encoding='utf-8'))

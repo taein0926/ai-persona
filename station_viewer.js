@@ -350,7 +350,7 @@ function sortAgentList(){
 }
 function calculationSettings() {
   const stairs = [...document.querySelectorAll('[data-stair-id]')].map(card => ({id: card.dataset.stairId, ...Object.fromEntries([...card.querySelectorAll('input')].map(input => [input.name, Number(input.value)]))}));
-  return {stairs, behavior_mode: $('behaviorMode').value, profile_method: $('behaviorMode').value==='qwen'?'full_persona':'keyword_candidates', agent_count: Number($('agentCount').value), fire_mode: $('fireMode').value};
+  return {stairs, behavior_mode: $('behaviorMode').value, profile_method: ['gemma','qwen'].includes($('behaviorMode').value)?'full_persona':'keyword_candidates', agent_count: Number($('agentCount').value), fire_mode: $('fireMode').value};
 }
 function updateCalculationMessage() {
   state.dirty = JSON.stringify(calculationSettings()) !== state.resultSettings;
@@ -394,7 +394,7 @@ function showResults(data) {
     b.addEventListener('click',()=>select(a.agent_id));return b;
   }));
   sortAgentList();
-  if(state.hasResults)$('behaviorMode').value=data.behavior?.mode||'off';
+  if(state.hasResults){const mode=data.behavior?.mode||'off';$('behaviorMode').value=document.body.dataset.station==='gaehwasan'&&mode==='qwen'?'gemma':mode;}
   $('agentCount').value=String(data.agents.length);
   if(state.hasResults)$('fireMode').value=data.fire?.enabled?'fds':'off';
   $('decisionLog')?.replaceChildren();

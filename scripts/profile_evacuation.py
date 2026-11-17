@@ -339,7 +339,7 @@ def main():
         config = json.loads(Path("configs/scenarios/gaehwasan.json").read_bytes())
         with timer.span("simulate_station", "other"):
             result = simulate_station(source, config, StationRequest(agent_count=args.agents,
-                duration_s=args.duration, behavior_mode="qwen", fire_mode="fds", experiment_seed=20261027))
+                duration_s=args.duration, behavior_mode="gemma", fire_mode="fds", experiment_seed=20261027))
     finally:
         heartbeat_stop.set()
         thread.join()

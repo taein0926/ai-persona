@@ -13,7 +13,7 @@
       <section class="settings-block"><form id="stairsForm">
         <label for="agentCount">대피 인원</label><select id="agentCount"><option>10</option><option>30</option><option>60</option><option selected>100</option></select>
         <label for="fireMode">화재 시나리오</label><select id="fireMode"><option value="fds">5호선 열차 화재</option><option value="off">없음</option></select>
-        <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="qwen">로컬 Gemma 4 E2B</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
+        <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="gemma">로컬 Gemma 4 E2B</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
       </form></section>
       <div id="message" role="status" aria-live="polite">불러오는 중</div>
       <section class="display-settings settings-block" aria-label="화면 표시"><div class="display-settings-body"><label for="fieldMode">표시 항목</label><select id="fieldMode"><option value="volume">입체 연기</option><option value="smoke">평면 연기</option><option value="temperature">온도</option><option value="none">숨기기</option></select><div id="smokeOpacityControls"><label for="smokeOpacity">연기 불투명도 <output id="smokeOpacityValue" for="smokeOpacity">100%</output></label><input id="smokeOpacity" type="range" min="0" max="1" step="0.05" value="1"></div></div></section>

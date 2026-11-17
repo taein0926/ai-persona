@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class StairSettings(BaseModel):
@@ -33,12 +33,17 @@ class StairGeometry(BaseModel):
 class StationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stairs: list[StairSettings | StairGeometry] = Field(default_factory=list, max_length=16)
-    behavior_mode: Literal["off", "qwen"] = "off"
+    behavior_mode: Literal["off", "gemma"] = "off"
     agent_count: int = Field(default=10, ge=10, le=100, strict=True)
     fire_mode: Literal["off", "fds"] = "off"
     experiment_seed: int = Field(default=20261027, ge=0, le=2147483647, strict=True)
     profile_method: Literal['keyword_candidates', 'full_persona'] | None = None
     duration_s: float = Field(default=600, ge=5, le=600)
+
+    @field_validator('behavior_mode',mode='before')
+    @classmethod
+    def normalize_behavior_mode(cls,value):
+        return 'gemma' if value=='qwen' else value
 
 
 def resolve_stair(stair: dict) -> None:
@@ -169,7 +174,7 @@ def simulate_station(
     from persona_evac.integration.station_dynamics import simulate
 
     request = overrides or StationRequest()
-    if request.behavior_mode == 'qwen' and source.get('backend') == 'nemotron_qwen_empirical':
+    if request.behavior_mode == 'gemma' and source.get('backend') in {'nemotron_gemma_empirical','nemotron_qwen_empirical'}:
         from persona_evac.persona.station_population import refresh_population
         source = refresh_population(source, request.agent_count)
     return simulate(source, config, request, decision_provider)
@@ -180,6 +185,7 @@ def run_station(
     config_path: Path,
     output_path: Path,
     *,
+    gemma: bool = False,
     qwen: bool = False,
     agent_count: int = 10,
     fire: bool = False,
@@ -198,7 +204,7 @@ def run_station(
         source,
         config,
         StationRequest(
-            behavior_mode="qwen" if qwen else "off",
+            behavior_mode="gemma" if gemma or qwen else "off",
             agent_count=agent_count,
             fire_mode="fds" if fire else "off",
             experiment_seed=experiment_seed,
