@@ -20,8 +20,9 @@ AGENT_FIELDS = (
 )
 DECISION_FIELDS = ('agent_id','time_s','priority','requested_movement','raw_model_choice','executed_target')
 OBSERVATION_FIELDS = ('id','time_s','kind','landmark_id','to_floor','floor','perceived','area','polygons')
-ASSETS = ('gaehwasan.js','gaehwasan3d.js','station_viewer.js','private_inspector.js',
-    'gaehwasan.css','station_base.css','pages_replay.js','vendor/three/three.module.js',
+FRONTEND_ASSETS = ('gaehwasan.js','gaehwasan3d.js','station_viewer.js','private_inspector.js',
+    'gaehwasan.css','station_base.css','pages_replay.js')
+ASSETS = (*FRONTEND_ASSETS,'vendor/three/three.module.js',
     'vendor/three/three.core.js','vendor/three/OrbitControls.js','vendor/three/LICENSE')
 PUBLISHED_FILES = {*ASSETS,'index.html','data/replay.json.gz','data/manifest.json','.nojekyll',
     'build-info.json'}
@@ -111,7 +112,7 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
         'notice':'저장된 계산의 시간·좌표·연기·가스·판단 시점을 유지한 재생용 자료입니다.'}
     write(output,'data/replay.json.gz',compressed)
     write(output,'data/manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
-    html=(root/'gaehwasan.html').read_text(encoding='utf-8').replace('href="/','href="./').replace('src="/','src="./')
+    html=(root/'frontend/gaehwasan.html').read_text(encoding='utf-8').replace('href="/','href="./').replace('src="/','src="./')
     html=html.replace('"three":"/vendor/','"three":"./vendor/')
     html=html.replace('data-station="gaehwasan"','data-station="gaehwasan" data-static-replay="true"')
     html=html.replace('<title>개화산역 · 페르소나 대피 시뮬레이션</title>','<title>개화산역 · 저장된 대피 시뮬레이션</title>')
@@ -129,7 +130,8 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
     html=html.replace('<head>','<head>\n  '+security)
     write(output,'index.html',html)
     for name in ASSETS:
-        text=(root/name).read_text(encoding='utf-8')
+        source_asset=root/'frontend'/name if name in FRONTEND_ASSETS else root/name
+        text=source_asset.read_text(encoding='utf-8')
         text=text.replace("'/station_base.css'","'./station_base.css'")
         text=text.replace("from '/vendor/three/","from './vendor/three/")
         if name=='gaehwasan.css':

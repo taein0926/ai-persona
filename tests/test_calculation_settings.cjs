@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('station_viewer.js','utf8');
+const source=fs.readFileSync('frontend/station_viewer.js','utf8');
 function fixture(fire='stair_fire',station='gaehwasan'){
   const controls={fireMode:{value:fire},agentCount:{value:'200'},durationSeconds:{value:'500'},behaviorMode:{value:'gemma'}};
   const context={document:{body:{dataset:{station}},querySelectorAll:()=>[]},$:id=>controls[id]};

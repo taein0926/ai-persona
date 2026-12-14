@@ -34,9 +34,9 @@ jobs:
           python -m pytest tests/test_pages_export.py tests/test_final_result.py
       - name: JavaScript 구문 검사
         run: |
-          node --check pages_replay.js
-          node --check station_viewer.js
-          node --check private_inspector.js
+          node --check frontend/pages_replay.js
+          node --check frontend/station_viewer.js
+          node --check frontend/private_inspector.js
       - name: 고정된 계산 결과로 정적 페이지 생성
         run: python -m scripts.build_pages --from-runtime --output public --source-revision "$GITHUB_SHA"
       - name: 보안 검사 도구 다운로드 및 SHA-256 확인

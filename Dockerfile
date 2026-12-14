@@ -7,10 +7,7 @@ RUN pip install --no-cache-dir .
 COPY configs ./configs
 COPY data/fixtures ./data/fixtures
 COPY vendor/pyFDS-Evac ./vendor/pyFDS-Evac
-COPY station_viewer.js station_base.css ./
-COPY private_inspector.js ./
-COPY gaehwasan.html gaehwasan.js gaehwasan.css ./
-COPY gaehwasan3d.js ./
+COPY frontend ./frontend
 COPY vendor/three ./vendor/three
 EXPOSE 8000
 CMD ["uvicorn", "persona_evac.visualization.app:app", "--host", "0.0.0.0", "--port", "8000"]
@@ -19,7 +16,6 @@ FROM base AS test
 RUN pip install --no-cache-dir '.[dev]'
 COPY tests ./tests
 COPY scripts ./scripts
-COPY pages_replay.js ./
 CMD ["python", "-m", "pytest"]
 
 # The upstream simulator is kept in its own image because its scientific stack

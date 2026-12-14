@@ -19,7 +19,7 @@
 ### 코드에서 볼 부분
 
 - [개인별 판단 요청](src/persona_evac/llm/private_decisions.py) · [성향 분류](src/persona_evac/persona/full_profile.py)
-- [초기 반응·보행 분류](src/persona_evac/llm/baseline_profile.py) · [비동기 저장 실행](src/persona_evac/station_run_jobs.py) · [저장 결과 재생 화면](pages_replay.js)
+- [초기 반응·보행 분류](src/persona_evac/llm/baseline_profile.py) · [비동기 저장 실행](src/persona_evac/station_run_jobs.py) · [저장 결과 재생 화면](frontend/pages_replay.js)
 - [저장 결과 테스트](tests/test_saved_replay.py) · [관측 캐시 테스트](tests/test_observation_cache.py)
 
 ## 구성 개요
@@ -271,8 +271,8 @@ FED 식은 [FDS 6.11.1 `FED` 함수](https://github.com/firemodels/fds/blob/FDS-
 - integration/fds_environment.py: 기존 FDS 읽기·검증·관측 변환
 - integration/private_agents.py, personal_space.py, private_strategy.py, agent_memory.py: 개인 판단·지도·비용·경험
 - persona/station_population.py, experimental_profile.py: 원본 인원·실험 성향
-- station_viewer.js, station_base.css, private_inspector.js: 재생·기본 스타일·개인 상세
-- gaehwasan3d.js: 기존 입체 지도
+- frontend/station_viewer.js, frontend/station_base.css, frontend/private_inspector.js: 재생·기본 스타일·개인 상세
+- frontend/gaehwasan3d.js: 기존 입체 지도
 
 mangwon_* 공용 모듈을 역할 이름으로 바꾸고 CLI·가져오기·API·화면·Docker·검사를 함께 변경했습니다. 공유 전체 경로 예측, 이전 사건·선호 판단, 정기 배치 판단, FIFO 참조 실행, 사용하지 않는 화면·명령·검증 도구를 제거했습니다. 현재 두 시뮬레이션의 의존성을 확인한 뒤 망원역 조사 자료·대피 결과·FDS 결과·옛 설정과 사용하지 않는 60명 파생 스냅샷을 정리했습니다. T자 복도·개화산역에 필요한 원본·검증 자료, vendor와 오늘 최적화 기록은 보존합니다.
 

@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from scripts.build_pages import ASSETS, PUBLISHED_FILES, build, build_from_runtime, project_replay
+from scripts.build_pages import ASSETS, FRONTEND_ASSETS, PUBLISHED_FILES, build, build_from_runtime, project_replay
 from scripts.check_pages_security import source_files, validate_public_files
 
 REPO=Path(__file__).resolve().parents[1]
@@ -32,7 +32,8 @@ def recorded():
 def fixture(tmp_path):
     root=tmp_path/'project';root.mkdir()
     for name in (*ASSETS,'gaehwasan.html'):
-        path=root/name;path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(REPO/name,path)
+        rel = ('frontend/' + name) if (name in FRONTEND_ASSETS or name == 'gaehwasan.html') else name
+        path=root/rel;path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(REPO/rel,path)
     source=root/'recorded.json';raw=json.dumps(recorded()).encode();source.write_bytes(raw)
     activation=root/'activation.json'
     activation.write_text(json.dumps({'activated':True,'artifact_sha256':hashlib.sha256(raw).hexdigest(),

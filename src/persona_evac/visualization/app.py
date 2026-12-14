@@ -24,7 +24,7 @@ from persona_evac.station_run_jobs import SavedRunRequest,create_run,launch_work
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[3]
-ROOT = PACKAGE_ROOT if (PACKAGE_ROOT / "gaehwasan.html").exists() else Path.cwd()
+ROOT = PACKAGE_ROOT if (PACKAGE_ROOT / "frontend/gaehwasan.html").exists() else Path.cwd()
 OUTPUT = Path(os.environ.get("PERSONA_EVAC_OUTPUT", ROOT / "output"))
 CONFIG = ROOT / "configs/experiments/mvp.json"
 app = FastAPI(title="Persona Evacuation MVP", version="0.1.0")
@@ -145,7 +145,7 @@ def index(result: str | None = None):
                 return RedirectResponse(f'/?result={run_id}{query}',status_code=307)
         except (OSError,ValueError,TypeError):
             pass
-    return FileResponse(ROOT / "gaehwasan.html")
+    return FileResponse(ROOT / "frontend/gaehwasan.html")
 
 
 LOADED_SIGNATURE=_station_signature()
@@ -396,7 +396,7 @@ def saved_station_run_status(run_id:str):
 def asset(asset_name: str) -> FileResponse:
     if asset_name not in {"station_viewer.js", "private_inspector.js", "station_base.css", "gaehwasan.js", "gaehwasan.css", "gaehwasan3d.js"}:
         raise HTTPException(status_code=404)
-    return FileResponse(ROOT / asset_name)
+    return FileResponse(ROOT / "frontend" / asset_name)
 
 
 @app.get('/vendor/three/{asset}')

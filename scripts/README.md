@@ -1,6 +1,6 @@
 # 현재 도구
 
-앱 소스는 `src`, 화면은 프로젝트 루트의 HTML·JavaScript·CSS, 회귀 검사는 `tests`에 있습니다.
+앱 소스는 `src`, 웹 화면은 `frontend`, 회귀 검사는 `tests`에 있습니다.
 
 - **실행 데이터 묶음**: `runtime_data.py`의 `pack`·`install`·`verify`. 현재 결과와 원본 해시를 검사합니다.
 - **시뮬레이션 실행·재생**: `run_station_simulation.py`로 개화산역 대피 계산을 실행하고, `build_saved_run_replay.py`로 저장 실행용 압축 재생 자료를 생성·검증합니다.
