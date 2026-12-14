@@ -2,10 +2,10 @@
 const $ = id => document.getElementById(id);
 const ns = 'http://www.w3.org/2000/svg';
 const state = {data: null, hasResults: false, time: 0, playing: false, selected: null, frame: null, last: null, dirty: false};
-const labels = {pre_moving: '대피 전 대기', walking: '대피중', waiting: '판단 후 대기', queueing: '통로 진입 대기', on_stairs: '계단 이동', on_gate:'개찰구 통과', evacuated: '지상 도착', incapacitated:'가스 노출로 대피 불능',visibility_blocked:'시야 확보 불가'};
+const labels = {pre_moving: '대피 전 대기', walking: '대피중', waiting: '판단 후 대기', queueing: '통로 진입 대기', on_stairs: '계단 이동', on_gate:'개찰구 통과', evacuated: '대피 완료', incapacitated:'가스 노출로 대피 불능',visibility_blocked:'시야 확보 불가'};
 const liveStatsLabels = {pre_moving:'대피 전',evacuating:'대피중',evacuated:'대피 완료',incapacitated:'대피 불능'};
 const colors = {pre_moving: '#e6d68d', walking: '#74e0bb', waiting: '#efb35d', queueing: '#efb35d', on_stairs: '#91baff', on_gate: '#74e0bb', evacuated: '#6c9691', incapacitated:'#b91c1c',visibility_blocked:'#ff4e88'};
-const actionLabels = {continue: '계속 이동', hurry: '서두르기', wait: '2초 기다리기', reroute: '다른 계단으로 우회', overtaking:'추월 시도',overtake:'추월 시도'};
+const actionLabels = {continue: '계속 이동', hurry: '서두르기', wait: '2초 기다리기', reroute: '다른 경로로 우회', overtaking:'추월 시도',overtake:'추월 시도'};
 function el(tag, attrs = {}, text = '') {
   const node = document.createElement(tag);
   Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
@@ -214,7 +214,9 @@ function drawFire() {
   });
   const ft = state.time+fire.metadata.fire.evacuation_start_s;
   if($('fireClock'))$('fireClock').textContent = `발화 후 ${ft.toFixed(1)}초 · 대피 ${state.time.toFixed(1)}초 | ${mode==='volume'?'보행 높이 단면':'표시 영역'} 최대 K ${maxK.toFixed(2)} /m · 최고 ${maxT.toFixed(1)}°C`;
-  if($('fireSpreadStatus'))$('fireSpreadStatus').textContent=(fire.metadata.fire.stages||[]).map(s=>`${s.car_id}호차 · ${ft<s.start_s?'발화 전':ft<s.full_s?'발화·성장 중':'입력한 연소 단계'}`).join(' → ');
+  if($('fireSpreadStatus'))$('fireSpreadStatus').textContent=(fire.metadata.fire.stages||[]).map(s=>`${s.label||(s.car_id!=null?`${s.car_id}호차`:s.id==='stair_entrance'?'계단 입구':s.id==='platform_approach'?'승강장 접근부':'확대 화원')} · ${ft<s.start_s?'발화 전':ft<s.full_s?'발화·성장 중':'입력한 연소 단계'}`).join(' → ');
+  const closedStairs=(fire.metadata.fire.stair_closures||[]).filter(s=>ft>=s.start_s);
+  if($('fireSpreadStatus')&&closedStairs.length)$('fireSpreadStatus').textContent+=` | ${closedStairs.map(s=>s.stair_id).join(', ')} 계단 신규 진입 불가`;
 }
 function draw() {
   if (!state.data) return;
@@ -350,14 +352,39 @@ function sortAgentList(){
 }
 function calculationSettings() {
   const stairs = [...document.querySelectorAll('[data-stair-id]')].map(card => ({id: card.dataset.stairId, ...Object.fromEntries([...card.querySelectorAll('input')].map(input => [input.name, Number(input.value)]))}));
-  return {stairs, behavior_mode: $('behaviorMode').value, profile_method: $('behaviorMode').value==='qwen'?'full_persona':'keyword_candidates', agent_count: Number($('agentCount').value), fire_mode: $('fireMode').value};
+  const settings={stairs, behavior_mode: $('behaviorMode').value, profile_method: ['gemma','qwen'].includes($('behaviorMode').value)?'full_persona':'keyword_candidates', agent_count: Number($('agentCount').value), fire_mode: $('fireMode').value==='stair_fire'?'fds':$('fireMode').value};
+  if(document.body.dataset.station==='gaehwasan'){
+    settings.scenario_id=$('fireMode').value==='stair_fire'?'gaehwasan_stair_fire':'gaehwasan';
+    settings.duration_s=Number($('durationSeconds').value);
+  }
+  return settings;
+}
+function updateDurationOptions(){
+  const duration=$('durationSeconds');if(!duration)return;
+  const stairFire=$('fireMode').value==='stair_fire';
+  for(const option of duration.options)option.disabled=stairFire&&option.value==='600';
+  if(stairFire&&duration.value==='600')duration.value='500';
+  $('fireMode').title=$('fireMode').selectedOptions[0]?.textContent||'';
+}
+function customStationReplay() {
+  return document.body.dataset.station==='gaehwasan'&&!!state.data?.summary&&
+    !!state.data.scenario?.station_slug&&state.data.scenario.station_slug!=='gaehwasan';
+}
+function calculationEnabled(){
+  if(document.body.dataset.staticReplay==='true'||state.data?.scenario.simulation_enabled===false)return false;
+  if(document.body.dataset.station==='gaehwasan')return !customStationReplay()||state.data.scenario.station_slug==='gaehwasan_stair_fire';
+  return state.data?.calculation_available!==false;
 }
 function updateCalculationMessage() {
   state.dirty = JSON.stringify(calculationSettings()) !== state.resultSettings;
   const savedReplay = ['stored_replay','static_replay'].includes(state.data?.artifact_status?.mode);
+  const fallbackCount=(state.data?.decisions||[]).filter(decision=>decision.source==='fallback').length;
+  const notices=[];
+  if(state.data?.artifact_status?.audit_review)notices.push(state.data.artifact_status.audit_review_reason==='movement_stall'?'이동 정체 검토 필요':'계산 결과 검토 필요');
+  if(fallbackCount)notices.push(`대체 판단 ${fallbackCount}건 포함`);
   $('message').className = '';
-  $('message').textContent = state.dirty?'설정 변경됨 · 다시 계산해 주세요':state.hasResults?'선택한 설정으로 계산된 결과':$('behaviorRun').disabled?'계산 사용 불가':'계산 준비';
-  $('message').title = state.dirty?'':savedReplay?'선택한 설정으로 계산해 저장한 결과입니다. 저장된 이동·연기·판단 기록을 재생합니다.':state.data?.backend_notice||'';
+  $('message').textContent = state.dirty?'설정 변경됨 · 새 결과로 계산할 수 있습니다':savedReplay?`저장 결과 재생${notices.length?' · '+notices.join(' · '):''}`:state.hasResults?'':$('behaviorRun').disabled?'계산 사용 불가':'계산 준비';
+  $('message').title = customStationReplay()?state.data.scenario.fire?.notice||state.data.scenario.name:state.dirty?'':savedReplay?'선택한 설정으로 계산해 저장한 결과입니다. 저장된 이동·연기·판단 기록을 재생합니다.':state.data?.backend_notice||'';
 }
 function showResults(data) {
   playbackFrame=null;state.liveStatsKey=null;resetPrivatePlayback(data);
@@ -382,7 +409,7 @@ function showResults(data) {
       const card=el('div',{class:'result-card'});
       card.append(el('small',{},label),el('strong',{},value??'—'),el('em',{},'명'));grid.append(card);
     }
-    $('metrics').append(el('h3',{},'최종 결과'),grid);
+    $('metrics').append(grid);
   }
   // Round the control endpoint up; browsers may truncate arbitrary float maxima.
   const duration=data.replay_duration_s||summary?.total_time_s||0;
@@ -394,12 +421,21 @@ function showResults(data) {
     b.addEventListener('click',()=>select(a.agent_id));return b;
   }));
   sortAgentList();
-  if(state.hasResults)$('behaviorMode').value=data.behavior?.mode||'off';
+  if(state.hasResults){
+    const mode=data.behavior?.mode||'off';
+    $('behaviorMode').value=['gemma','qwen'].includes(mode)?(document.body.dataset.station==='gaehwasan'?'gemma':'qwen'):mode;
+  }
   $('agentCount').value=String(data.agents.length);
-  if(state.hasResults)$('fireMode').value=data.fire?.enabled?'fds':'off';
+  if(state.hasResults)$('fireMode').value=data.fire?.enabled?(data.scenario.station_slug==='gaehwasan_stair_fire'?'stair_fire':'fds'):'off';
+  if(document.body.dataset.station==='gaehwasan'){
+    $('fireMode').title=$('fireMode').selectedOptions[0]?.textContent||'';
+    const requested=Number(data.termination?.requested_duration_s||data.computation?.requested_duration_s||500);
+    $('durationSeconds').value=requested===600?'600':'500';
+    updateDurationOptions();
+  }
   $('decisionLog')?.replaceChildren();
   for (const id of ['play', 'reset', 'time', 'download']) if($(id)) $(id).disabled = !state.hasResults;
-  for(const id of ['run','behaviorRun'])if($(id))$(id).disabled=data.calculation_available===false||data.scenario.simulation_enabled===false;
+  for(const id of ['run','behaviorRun'])if($(id))$(id).disabled=!calculationEnabled();
   $('behaviorRun').textContent='시뮬레이션 계산';
   state.resultSettings = JSON.stringify(calculationSettings());
   updateCalculationMessage();
@@ -407,7 +443,50 @@ function showResults(data) {
   const selected=visible.find(a=>a.agent_id===state.selected)||visible[0]||data.agents.find(a=>a.agent_id===state.selected)||data.agents[0];
   state.dirty = false; buildMap(); select(selected.agent_id);
 }
+async function submitSavedRun(payload){
+  const send=body=>fetch('/api/gaehwasan/runs',{cache:'no-store',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await send(payload);
+  if(response.status===422&&payload.behavior_mode==='gemma'){
+    const problem=await response.clone().json();
+    // 실행 중인 계산을 중단하지 않고 이전 API에만 호환 식별자로 연결한다.
+    if(Array.isArray(problem.detail)&&problem.detail.some(error=>error.type==='literal_error'&&error.loc?.at(-1)==='behavior_mode'&&error.input==='gemma'))
+      return send({...payload,behavior_mode:'qwen'});
+  }
+  return response;
+}
+async function waitForSavedRun(job,seconds){
+  if(job.state==='completed'){
+    const response=await fetch(job.replay_url,{cache:'no-store'});
+    if(response.ok){const saved=new URL(location.href);saved.searchParams.set('result',job.run_id);saved.searchParams.delete('running');history.replaceState(null,'',saved);}
+    return response;
+  }
+  const waiting=new URL(location.href);waiting.searchParams.set('running',job.run_id);history.replaceState(null,'',waiting);
+  for(;;){
+    const statusResponse=await fetch(job.status_url,{cache:'no-store'});
+    if(!statusResponse.ok)throw new Error('계산 진행 상태를 확인할 수 없습니다.');
+    const progress=await statusResponse.json();
+    $('message').textContent=`${progress.status} · ${Number(progress.simulation_time_s||0).toFixed(1)}/${progress.requested_duration_s||seconds||500}초 · ${job.run_id}`;
+    if(progress.state==='failed'){
+      waiting.searchParams.delete('running');history.replaceState(null,'',waiting);
+      throw new Error(progress.error||'계산이 중단됐습니다.');
+    }
+    if(progress.state==='completed'){
+      const response=await fetch(`/api/gaehwasan/history/${job.run_id}`,{cache:'no-store'});
+      if(response.ok){waiting.searchParams.set('result',job.run_id);waiting.searchParams.delete('running');history.replaceState(null,'',waiting);}
+      return response;
+    }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+  }
+}
 async function load(payload) {
+  if(payload&&!calculationEnabled()){updateCalculationMessage();return;}
+  if(payload&&document.body.dataset.station==='gaehwasan'&&state.hasResults&&
+      state.resultSettings===JSON.stringify(payload)&&/^[0-9]{8}T[0-9]{6}$/.test(new URL(location.href).searchParams.get('result')||'')){
+    seekToTime(0);updateCalculationMessage();return;
+  }
+  const running=new URL(location.href).searchParams.get('running');
+  const resumed=!payload&&document.body.dataset.station==='gaehwasan'&&/^[0-9]{8}T[0-9]{6}$/.test(running||'');
+  if(payload||resumed)for(const input of $('stairsForm').querySelectorAll('input,select'))input.disabled=true;
   $('behaviorRun').disabled = true;
   stop(); ($('run')||{}).disabled = true; $('message').className = ''; $('message').title=''; $('message').textContent = payload?'계산 중':'불러오는 중';
   try {
@@ -419,9 +498,15 @@ async function load(payload) {
     const station=document.body.dataset.station||'gaehwasan';
     const requestedRun=new URL(location.href).searchParams.get('result');
     const historyRun=!payload&&station==='gaehwasan'&&/^[0-9]{8}T[0-9]{6}$/.test(requestedRun||'')?requestedRun:null;
-    const endpoint=historyRun?`/api/gaehwasan/history/${historyRun}`:`/api/${station}`;
-    let response = await fetch(endpoint, payload ? {cache:'no-store',method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)} : {cache:'no-store'});
-    if(!payload&&!historyRun&&station==='gaehwasan'&&[404,409].includes(response.status)){
+    let endpoint=historyRun?`/api/gaehwasan/history/${historyRun}`:`/api/${station}`;
+    if(payload&&station==='gaehwasan')endpoint='/api/gaehwasan/runs';
+    let response = resumed?await waitForSavedRun({run_id:running,status_url:`/api/gaehwasan/runs/${running}`}):payload&&station==='gaehwasan'?await submitSavedRun(payload):await fetch(endpoint, payload ? {cache:'no-store',method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)} : {cache:'no-store'});
+    if(payload&&station==='gaehwasan'&&response.ok){
+      const job=await response.json();
+      $('message').textContent=job.reused?'저장 결과 불러오는 중':`계산 대기 · 실행 ${job.run_id}`;
+      response=await waitForSavedRun(job,payload.duration_s);
+    }
+    if(!payload&&!resumed&&!historyRun&&station==='gaehwasan'&&[404,409].includes(response.status)){
       const problem=await response.clone().json();
       if(problem.detail?.code==='station_result_outdated')
         response=await fetch('/api/gaehwasan/replay',{cache:'no-store'});
@@ -429,8 +514,12 @@ async function load(payload) {
         response=await fetch('/api/gaehwasan/setup',{cache:'no-store'});
     }
     if (!response.ok) {const problem = await response.json(); throw new Error(`계산 실패 (${response.status}): ${typeof problem.detail === 'string' ? problem.detail : problem.detail?.message||'입력값을 확인해 주세요.'}`);}
-    showResults(await response.json());
-  } catch (error) {$('message').className = 'error'; $('message').textContent = error.message; $('behaviorRun').disabled = false; if (state.data) ($('run')||{}).disabled = false;}
+    const data=await response.json();
+    if(response.headers.get('X-Simulation-Audit')==='review')
+      data.artifact_status={...data.artifact_status,audit_review:true,audit_review_reason:response.headers.get('X-Simulation-Audit-Reason')};
+    showResults(data);
+  } catch (error) {$('message').className = 'error'; $('message').textContent = error.message; $('behaviorRun').disabled = !calculationEnabled(); if (state.data) ($('run')||{}).disabled = !calculationEnabled();}
+  finally {if(payload||resumed)for(const input of $('stairsForm').querySelectorAll('input,select'))input.disabled=false;}
 }
 $('stairsForm').addEventListener('submit', event => {
   event.preventDefault();
@@ -438,6 +527,10 @@ $('stairsForm').addEventListener('submit', event => {
   load(calculationSettings());
 });
 $('stairsForm').addEventListener('input', updateCalculationMessage);
+$('fireMode').addEventListener('change',()=>{
+  updateDurationOptions();
+  updateCalculationMessage();
+});
 $('agentSort')?.addEventListener('change',sortAgentList);
 window.addEventListener('resize',()=>fitDecisionLog($('decisionLog')));
 $('play').addEventListener('click', () => {if (state.playing) return stop(); if (!state.hasResults) return; if (state.time >= (state.data.replay_duration_s||state.data.summary.total_time_s)) state.time = 0; if(state.data.scenario.drawing) stationPlaybackStarted(); state.playing = true; state.last = null; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', '일시정지'); state.frame = requestAnimationFrame(animate);});

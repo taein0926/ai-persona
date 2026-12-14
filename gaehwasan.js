@@ -11,7 +11,21 @@ function stationPolygon(points, floor, attributes, parent) {
     const p=stationXY({floor,x,y}); return `${p.x},${p.y}`;
   }).join(' ')}, '', parent);
 }
-function stationExitLabel(id) {return state.data?.scenario.exit_labels?.[id] || id;}
+// 관찰자 화면의 시설 이름. 개인 지도에 부여한 L번호와는 독립적이다.
+const stationStairNames = {A_W:'북측 서쪽 계단',A_E:'북측 동쪽 계단',B_W:'남측 서쪽 계단',B_E:'남측 동쪽 계단',H_E:'중앙 연결 계단'};
+function stationFacilityId(id) {
+  const c=state.data?.scenario;
+  return (c?.stairs||[]).find(s=>s.id===id||s.from_node===id||s.to_node===id||s.destination_nodes?.includes(id))?.id||id;
+}
+function stationFacilityLabel(id) {
+  const c=state.data?.scenario, canonical=stationFacilityId(id);
+  const connector=(c?.stairs||[]).find(s=>s.id===canonical);
+  if(connector?.kind==='exit'||(c?.exits||[]).includes(id))return c.exit_labels?.[connector?.to_node||id]||connector?.label||'출구';
+  const gate=(c?.fare_gates||[]).find(g=>g.id===canonical);
+  if(gate||connector?.kind==='fare_gate')return gate?.display_name||`개찰구 ${/^G_(\d+)$/.exec(canonical)?.[1].replace(/^0+(?=\d)/,'')||canonical}`;
+  return stationStairNames[canonical]||connector?.label||'시설 정보 없음';
+}
+function stationExitLabel(id) {return stationFacilityLabel(id);}
 function buildStationMap() {
   const map=$('map'), c=state.data.scenario;
   map.replaceChildren();
@@ -66,7 +80,7 @@ function buildStationMap() {
     const n=c.nodes[s.from_node], p=xy(n), t=s.portal_tangent;
     if(s.render_mode==='floor_only'){
       const dest=xy(c.nodes[s.to_node]);
-      svg('text',{'data-map-floor':n.floor,x:dest.x,y:dest.y-12,fill:'#74e0bb','font-size':15,'font-weight':700},stationExitLabel(s.to_node));
+      svg('text',{'data-map-floor':n.floor,'data-facility-id':s.id,x:dest.x,y:dest.y-12,fill:'#74e0bb','font-size':15,'font-weight':700},stationFacilityLabel(s.id));
       continue;
     }
     const width=s.width_m*stationScale, normal=[-t[1],t[0]], depth=12;
@@ -79,7 +93,6 @@ function buildStationMap() {
       'data-map-floor':n.floor,x1:p.x-t[0]*width/2+normal[0]*k, y1:p.y+t[1]*width/2-normal[1]*k,
       x2:p.x+t[0]*width/2+normal[0]*k, y2:p.y-t[1]*width/2-normal[1]*k,stroke:'#91baff'});
     const sign=['B_W','B_E','E_2'].includes(s.id)?1:-1;
-    svg('text',{'data-map-floor':n.floor,x:p.x+8,y:p.y+sign*21,fill:'#cee2ff','font-size':11},`${s.id} · ${s.width_m.toFixed(2)}m`);
     svg('text',{'data-map-floor':n.floor,id:`live-${s.id}`,x:p.x+8,y:p.y+sign*21+12,fill:'#a1b7bd','font-size':9},'대기 0 · 이동 0');
     if(n.floor==='F1' && s.kind==='exit') {
       const dest=xy(c.nodes[s.to_node]);

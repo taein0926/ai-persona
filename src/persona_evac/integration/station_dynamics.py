@@ -13,12 +13,15 @@ import jupedsim as jps
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from persona_evac.integration.station import initialize_station
-from persona_evac.integration.fds_environment import FireField
+from persona_evac.integration.fds_environment import FireField, geometry_hash
+from persona_evac.integration.fire_scenarios import stair_fire_closure
 from persona_evac.integration.station_geometry import floor_geometry
 from persona_evac.integration.stair_dynamics import stair_speed_factor
+from persona_evac.integration.station_connectors import ENTRY_TRANSITION_M,ENTRY_STRAIGHT_M,native_entry_coordinate,entry_transition_distance
 
 DT = 0.05
 RADIUS = 0.22
+PORTAL_CLEARANCE = 2 * RADIUS + .08
 SEED = 20260916
 DECISION_INTERVAL = 10
 
@@ -50,6 +53,85 @@ def connector_admissions(runtime, connectors):
     for group in waiting.values():
         group.sort(key=lambda r: (r["arrived_at"], r["agent"]["agent_id"]))
     return waiting, occupied
+
+
+def portal_entry_clear(sim, agent_id, connector, lane, *, continuous=False):
+    """층과 연결 통로 사이의 좌표 전환에도 주변 사람의 몸 간격을 확보한다."""
+    origin = tuple(sim.agent(agent_id).position)
+    if continuous and connector.get('kind') in {'stairs','fare_gate'}:
+        spec=connector['native_lane_specs'][lane]
+        path=connector['native_paths'][spec['branch']]
+        a,b=path[:2];length=math.dist(a[:2],b[:2])
+        # 현재 몸 위치에서 전진한다. 뒤·옆의 몸은 겹치거나 진행을 막을 때만 제한한다.
+        end=tuple(origin[k]+.52*(b[k]-a[k])/length for k in (0,1))
+        swept=LineString([origin,end])
+        for other in sim.agents():
+            if other.id==agent_id:continue
+            gap=math.dist(origin,other.position)
+            if connector.get('kind')=='fare_gate':
+                # 옆의 접촉 몸체가 전진 경로를 침범하지 않으면 통과한다.
+                # 실행 중 접촉 오차 허용치는 기존 층간 검사와 같은 4mm다.
+                if gap<2*RADIUS-.004 or swept.distance(Point(other.position))<2*RADIUS-.004:return False
+                continue
+            ahead=sum((other.position[k]-origin[k])*(b[k]-a[k])/length for k in (0,1))
+            # 전방·측전방에는 두 엔진의 다음 보행 스텝을 위한 여유를 유지한다.
+            # 뒤에 붙은 몸은 실제 진행 경로와 겹치지 않으면 진입을 막지 않는다.
+            required=PORTAL_CLEARANCE if ahead>=0 else 2*RADIUS-.004
+            if gap<2*RADIUS-.004 or swept.distance(Point(other.position))<min(required,gap-1e-7):return False
+            if ahead>=0 and swept.distance(Point(other.position))<PORTAL_CLEARANCE:return False
+        return True
+    entry = tuple(connector['native_lane_specs'][lane]['entry'][:2])
+    transfer = LineString([origin, entry]) if origin != entry else Point(entry)
+    # 통로 내부의 can_enter와 같은 8cm 진입 여유. 행동 추론이 아닌 물리 접촉 검사다.
+    return all(
+        math.dist(entry, other.position) >= PORTAL_CLEARANCE
+        and transfer.distance(Point(other.position)) >= 2 * RADIUS - .004
+        for other in sim.agents() if other.id != agent_id
+    )
+
+
+def start_stair_entry_shadow(sim,geometry,jid,connector,lane,speed):
+    """같은 몸의 평지 쪽 접촉 표본도 계단 앞쪽으로 걷게 한다. 위치 대입은 하지 않는다."""
+    origin=tuple(sim.agent(jid).position)
+    spec=connector['native_lane_specs'][lane];a,b=connector['native_paths'][spec['branch']][:2]
+    length=math.dist(a[:2],b[:2]);end=tuple(origin[k]+.6*(b[k]-a[k])/length for k in (0,1))
+    segment=geometry.buffer(-RADIUS-.001).intersection(LineString([origin,end]))
+    if segment.geom_type!='LineString' or segment.is_empty:
+        sim.agent(jid).model.desired_speed=0.;return
+    target=tuple(segment.coords[-1]);stage=sim.add_waypoint_stage(target,.01)
+    sim.switch_agent_journey(jid,sim.add_journey(jps.JourneyDescription([stage])),stage)
+    model=sim.agent(jid).model
+    model.desired_speed=speed;model.strength_neighbor_repulsion=0.;model.wall_buffer_distance=0.;model.reaction_time=DT
+
+
+def stair_mouth_lane(connector,position):
+    """관측한 계단의 입구 띠에 닿으면 폭 전체로 진입한다. 작은 레인 점 도달은 요구하지 않는다."""
+    if connector.get('kind') not in {'stairs','fare_gate'}:return None
+    candidates=[];branch_lateral={}
+    allowed=connector.get('physical_valid_lanes',connector.get('entry_lane_numbers',range(len(connector['native_lane_specs']))))
+    for lane in allowed:
+        spec=connector['native_lane_specs'][lane];branch=spec['branch']
+        if branch not in branch_lateral:
+            try:native_entry_coordinate(connector,lane,position,RADIUS)
+            except ValueError:branch_lateral[branch]=None
+            else:
+                a,b=connector['native_paths'][branch][:2]
+                dx,dy=b[0]-a[0],b[1]-a[1];length=math.hypot(dx,dy)
+                branch_lateral[branch]=(-(position[0]-a[0])*dy+(position[1]-a[1])*dx)/length
+        lateral=branch_lateral[branch]
+        if lateral is None:continue
+        candidates.append((abs(lateral-spec['offset']),lane))
+    return min(candidates)[1] if candidates else None
+
+
+def refresh_stair_mouth_queue(runtime,connector,now):
+    """대기 중 밀려서 입구의 안전 영역을 벗어나면 평지 보행을 재개한다."""
+    lane=stair_mouth_lane(connector,runtime['pos'])
+    if lane is not None:runtime['entry_lane']=lane
+    elif runtime['phase']=='queueing':
+        runtime['agent']['stair_wait_s']+=now-runtime['arrived_at']
+        runtime['phase']='walking'
+    return lane
 
 
 def diagnose_people(runtime,before,areas,now,min_gap,overlap_steps,pair_history,rank_changes):
@@ -148,34 +230,43 @@ def pedestrian_geometry(geometry):
 
 
 
-def plan_gate_approach_yield(sim,geometry,agent_id,goal,goal_stage,inactive_ids=()):
+def plan_portal_approach_yield(sim,geometry,agent_id,goal,goal_stage,inactive_ids=(),failed_waypoints=(),approach_radius=PORTAL_CLEARANCE,priority_id=None,yield_self_only=False,incremental=False):
     """Resolve a visible, near-mouth merge by walking one body out of the way."""
     actor=sim.agent(agent_id);pos=tuple(actor.position)
-    if math.dist(pos,goal)>.45:return None
+    if math.dist(pos,goal)>approach_radius:return None
     others=[a for a in sim.agents() if a.id!=agent_id and a.id not in inactive_ids]
-    competitors=[a for a in others if math.dist(a.position,goal)<=.45 and math.dist(pos,a.position)<2*RADIUS+.14]
+    competitors=[a for a in others if math.dist(a.position,goal)<=approach_radius
+                 and math.dist(pos,a.position)<2*PORTAL_CLEARANCE]
     if not competitors:return None
     visible=[actor,*others];participants=[actor,*competitors]
     # Prefer the farther person, but do not order a trapped body to back into
     # a wall or a third person. Every candidate uses visible positions only.
     for yielding in sorted(participants,key=lambda a:(-round(math.dist(a.position,goal),3),a.id)):
+        if yielding.id==priority_id:continue
+        if yield_self_only and yielding.id!=agent_id:continue
         origin=tuple(yielding.position);distance=math.dist(origin,goal)
         if distance<1e-7:continue
         blockers=[a for a in visible if a.id!=yielding.id]
         away=tuple((origin[i]-goal[i])/distance for i in (0,1));first=None
-        for step in (.3,.45,.65,.9):
+        # 몸 한 개 폭 이상 물러나야 진입 여유를 확보하기 전에 되돌아오지 않는다.
+        for step in ((.2,.3,.45,.65,.9) if incremental else (.45,.65,.9)):
             for angle in (0,math.pi/12,-math.pi/12,math.pi/6,-math.pi/6,math.pi/4,-math.pi/4,math.pi/2,-math.pi/2):
                 direction=(away[0]*math.cos(angle)-away[1]*math.sin(angle),away[0]*math.sin(angle)+away[1]*math.cos(angle))
-                if any(math.dist(origin,a.position)<2*RADIUS+.08 and
+                if not incremental and any(math.dist(origin,a.position)<2*RADIUS+.08 and
                        sum(direction[i]*(origin[i]-a.position[i]) for i in (0,1))<1e-5 for a in blockers):continue
                 candidate=tuple(origin[i]+step*direction[i] for i in (0,1));path=LineString([origin,candidate])
-                if not geometry.covers(path.buffer(RADIUS+.005)):continue
+                if priority_id is not None and math.dist(candidate,goal)<(distance+.08 if incremental else PORTAL_CLEARANCE+.2):continue
+                if yielding.id==agent_id and any(math.dist(candidate,p)<.2 for p in failed_waypoints):continue
+                clearance=min(RADIUS+.005,max(0,geometry.boundary.distance(Point(origin))-1e-5)) if incremental else RADIUS+.005
+                if not geometry.covers(path.buffer(clearance)):continue
+                if incremental and geometry.boundary.distance(Point(candidate))<RADIUS+.005:continue
                 if any(path.distance(Point(a.position))<min(2*RADIUS-.004,math.dist(origin,a.position)-.002) for a in blockers):continue
                 if any(math.dist(candidate,a.position)<2*RADIUS+.05 for a in blockers):continue
                 first=candidate;break
             if first is not None:break
         if first is None:continue
-        priority=min((a for a in participants if a.id!=yielding.id),key=lambda a:(math.dist(a.position,goal),a.id))
+        priority=(sim.agent(priority_id) if priority_id is not None else
+                  min((a for a in participants if a.id!=yielding.id),key=lambda a:(math.dist(a.position,goal),a.id)))
         decision={'priority_jps_id':priority.id,'yielding_jps_id':yielding.id,'waypoints':[]}
         if yielding.id!=agent_id:return decision
         stage=sim.add_waypoint_stage(first,.08);journey=jps.JourneyDescription([stage,goal_stage])
@@ -184,6 +275,54 @@ def plan_gate_approach_yield(sim,geometry,agent_id,goal,goal_stage,inactive_ids=
         decision['waypoints']=[first]
         return decision
     return None
+
+
+def plan_gate_approach_yield(sim,geometry,agent_id,goal,goal_stage,inactive_ids=()):
+    """기존 개찰구 재현 도구에서도 공통 입구 교착 처리를 사용한다."""
+    return plan_portal_approach_yield(sim,geometry,agent_id,goal,goal_stage,inactive_ids)
+
+
+def plan_crowd_recovery(sim,geometry,r,inactive_ids=(),blocker_ids=None,*,now=None):
+    """계단·출구·개찰구의 진입점 합류를 일반 진행 방향 우회보다 먼저 처리한다."""
+    failures=[f for f in r.get('failed_manoeuvres',[])
+              if math.dist(r['pos'],f['origin'])<.35 and math.dist(r['goal'],f['goal'])<.15]
+    r['failed_manoeuvres']=failures
+    priority_id=None
+    if r.get('portal_kind')=='fare_gate' and r.get('goal_is_portal') and math.dist(r['pos'],r['goal'])<1.5:
+        near=[a for a in sim.agents() if a.id not in inactive_ids and math.dist(a.position,r['goal'])<1.5]
+        if near:priority_id=min(near,key=lambda a:(round(math.dist(a.position,r['goal']),3),a.id)).id
+        # 진입 검사는 이 단계 전에 수행된다. 진입하지 못한 선두도
+        # 접촉 교착을 풀 보행이 필요하므로 영구 우선권으로 고정하지 않는다.
+        if priority_id==r['jid']:
+            if now is None or now-r.get('stall_since',now)<3.:
+                return [],{'priority_jps_id':priority_id,'waypoints':[]}
+            priority_id=None
+    gate=r.get('portal_kind')=='fare_gate'
+    merge=(plan_portal_approach_yield(sim,geometry,r['jid'],r['goal'],r['goal_stage'],inactive_ids,
+                                    [f['waypoint'] for f in failures],
+                                    1.5 if gate else PORTAL_CLEARANCE,priority_id=priority_id,yield_self_only=gate,incremental=gate and now is not None)
+           if r.get('goal_is_portal') else None)
+    if merge is None and gate and priority_id is not None:
+        return [],{'priority_jps_id':priority_id,'waypoints':[]}
+    if merge is not None:
+        if merge['waypoints'] and r.get('portal_kind')=='fare_gate':
+            # 후퇴 후 즉시 입구로 돌아오지 않고 관측한 우선 통행자의 이동을 기다린다.
+            retreat=merge['waypoints'][0];stage=sim.add_waypoint_stage(retreat,.08)
+            sim.switch_agent_journey(r['jid'],sim.add_journey(jps.JourneyDescription([stage])),stage)
+            r['portal_yield']={'priority_jps_id':merge['priority_jps_id'],
+                               'goal':tuple(r['goal']),'retreat':tuple(retreat),'stage':stage}
+        return merge['waypoints'],merge
+    points=plan_yield(sim,geometry,r['jid'],r['goal'],r['goal_stage'],inactive_ids,blocker_ids)
+    if points and any(math.dist(points[0],f['waypoint'])<.2 for f in failures):
+        journey=sim.add_journey(jps.JourneyDescription([r['goal_stage']]))
+        sim.switch_agent_journey(r['jid'],journey,r['goal_stage'])
+        return None,None
+    return points,None
+
+
+def recovery_wait_s(runtime):
+    """한 사람 폭 개찰구의 합류는 몸이 굳어지기 전에 조정한다."""
+    return .5 if runtime.get('portal_kind')=='fare_gate' and runtime.get('goal_is_portal') else 2.5
 
 
 def plan_yield(sim, geometry, agent_id, goal, goal_stage, inactive_ids=(), blocker_ids=None):
@@ -316,6 +455,12 @@ def plan_contact_detour(sim,geometry,agent_id,goal,goal_stage,others):
     components=[p for p in getattr(free,'geoms',[free]) if p.geom_type=='Polygon' and p.covers(Point(goal))]
     for component in components:
         first=nearest_points(component,Point(pos))[0]
+        if not component.contains(first):
+            interior=component.representative_point()
+            delta=first.distance(interior)
+            fraction=min(1.,1e-5/max(delta,1e-12))
+            first=Point(first.x+fraction*(interior.x-first.x),first.y+fraction*(interior.y-first.y))
+            if not component.contains(first):continue
         first=tuple(first.coords[0])
         connector=LineString([pos,first])
         if not geometry.covers(connector.buffer(RADIUS)):continue
@@ -413,6 +558,28 @@ def plan_cluster_detour(sim, geometry, agent_id, goal, goal_stage, inactive_ids=
 
 def visible_motion_target(sim, runtime, sensor, now):
     """국소 이동도 매 물리 시간 간격마다 실제 다음 경유점의 시야를 확인한다."""
+    runtime['yield_holding']=False
+    handoff=runtime.get('portal_yield')
+    if handoff and (not runtime.get('passing') or math.dist(runtime['goal'],handoff['goal'])>.01):
+        runtime.pop('portal_yield',None);handoff=None
+    if handoff and math.dist(runtime['pos'],handoff['retreat'])<=.1:
+        handoff.setdefault('arrived_at',now)
+        peer=next((a for a in sim.agents() if a.id==handoff['priority_jps_id']),None)
+        peer_near=(peer is not None and math.dist(peer.position,handoff['goal'])<1.5
+                   and sensor.visible(runtime['area'],runtime['floor'],runtime['pos'],peer.position,now))
+        # 서로 양보한 경우에는 지금 더 앞에 있는 사람이 진행한다. 상대의
+        # 계획이나 목표를 읽지 않고 현재 관측되는 위치만 사용한다.
+        if peer_near and (round(math.dist(runtime['pos'],handoff['goal']),2),runtime['jid']) < (round(math.dist(peer.position,handoff['goal']),2),peer.id):
+            peer_near=False
+        if peer_near and now-handoff['arrived_at']<4.:
+            runtime['yield_holding']=True
+            runtime.pop('manoeuvre_progress',None)
+            return sensor.visible(runtime['area'],runtime['floor'],runtime['pos'],handoff['retreat'],now)
+        event=runtime.get('manoeuvre_event')
+        if event is not None:event['handoff_wait_s']=now-handoff['arrived_at']
+        journey=sim.add_journey(jps.JourneyDescription([runtime['goal_stage']]))
+        sim.switch_agent_journey(runtime['jid'],journey,runtime['goal_stage'])
+        runtime.pop('portal_yield',None)
     if runtime.get('passing'):
         actor=sim.agent(runtime['jid'])
         if actor.stage_id==runtime['goal_stage']:
@@ -430,6 +597,9 @@ def visible_motion_target(sim, runtime, sensor, now):
                 elif remaining<progress['best_distance']-.08:
                     progress.update(best_distance=remaining,last_progress_at=now)
                 if now-progress['last_progress_at']>=2.5:
+                    runtime.setdefault('failed_manoeuvres',[]).append(
+                        {'origin':tuple(runtime['pos']),'goal':tuple(runtime['goal']),
+                         'waypoint':tuple(target),'time_s':now})
                     event=runtime.get('manoeuvre_event')
                     if event is not None:event['outcome']='stalled_replan'
                     finish_manoeuvre(runtime,now)
@@ -511,10 +681,12 @@ def advance_pass_attempt(event,passer,front,now):
     return None
 
 
-def simulate(source, config, request, decision_provider=None):
+def simulate(source, config, request, decision_provider=None, *, fire_field=None):
     wall_started = time.perf_counter()
     base = initialize_station(source, config, request)
-    fire = FireField(config) if request.fire_mode == "fds" else None
+    fire = (fire_field or FireField(config)) if request.fire_mode == "fds" else None
+    if fire_field is not None and fire and fire.meta['geometry_sha256']!=geometry_hash(config):
+        raise ValueError('전달한 FDS 결과와 시뮬레이션의 공간·화재 설정이 다릅니다.')
     from persona_evac.integration.gas_exposure import MODEL as GAS_MODEL, accumulate_exposure
     if fire:fire.require_gases()
     c = base["scenario"]
@@ -534,6 +706,12 @@ def simulate(source, config, request, decision_provider=None):
         "wait_duration_s": 2,
     }
     c["movement"]["minimum_navigation_gap_m"] = 2 * (RADIUS + 0.02)
+    c['movement']['portal_approach_recovery'] = 'visible_portal_merge_v3_handoff'
+    c['movement']['portal_entry_min_center_gap_m'] = 2 * RADIUS + .08
+    c['movement']['stair_entry_model']='continuous_position_forward_clearance_v2_mouth_band'
+    c['movement']['stair_entry_transition_m']=ENTRY_TRANSITION_M
+    c['movement']['stair_entry_straight_m']=ENTRY_STRAIGHT_M
+    c['movement']['fire_navigation']='observed_staged_fire_routes_with_physical_entry_guard_v1'
     c['movement']['gas_exposure']={'enabled':bool(fire),**GAS_MODEL}
     c["movement"]["overtaking_policy"] = {
         "intentional_overtaking_enabled": False,
@@ -542,10 +720,11 @@ def simulate(source, config, request, decision_provider=None):
     c["assumptions"] = [
         s for s in c["assumptions"] if not ("중심선" in s or "최단 예상" in s or "FDS 연기장" in s)
     ] + [
+        "계단 연속 진입은 폭 전체의 입구 띠에서 현재 위치를 보존합니다. 1.0m 앞의 경유점(반경 0.15m)으로 입구 전환 0.85m 동안 측면 위치를 유지합니다. 이 구간의 측면 회피 조향과 벽 여유 반발을 보류하고 방향 반응 시간을 물리 스텝 0.05초에 맞추되 몸 반경·전방 간격 감속은 유지합니다. 평지 쪽 접촉 몸체도 같은 방향·실제 전진 속도로 걷는 실험용 연결 규칙입니다.",
         "층별 이동은 JuPedSim AnticipationVelocityModel로 회피·감속·추월을 계산합니다. 실제 개인 행동의 검증 결과는 아닙니다.",
         "의도적 추월은 급한 성격의 직접 근거가 있고 현재 목표속도가 빠름 기준보다 높을 때만 시도합니다. 앞사람의 최근 1초 속도가 본인 목표의 70% 이하이고 0.30m/s 이상 느리며 측면 공간이 있어야 합니다. 느긋함·성격 정보 부족은 시도하지 않습니다. 비율·차이는 실험용 정책값입니다.",
         "계단은 FIFO 시간·용량 연결입니다. 계단 내부 추월은 없고 도착 층이 막히면 계단에서 기다립니다.",
-        "Qwen 모드에서는 10초마다 이동 중인 사람의 상황을 판단합니다. 서두르기는 목표속도 1.35배(최대 2.2m/s), 기다리기는 2초이며 모두 실험용 정책값입니다.",
+        "Gemma 모드에서는 10초마다 이동 중인 사람의 상황을 판단합니다. 서두르기는 목표속도 1.35배(최대 2.2m/s), 기다리기는 2초이며 모두 실험용 정책값입니다.",
         "우회는 현재 공간에서 접근 가능한 다른 계단으로 변경합니다. 분리된 승강장 사이로 건너뛰지 않습니다.",
         "주변 인원은 3m 안에서 집계합니다. 출구 대기열과 경로의 현재 화재 관측은 안내 시스템이 공유한다고 가정합니다.",
         "도면 근사 과정의 좁은 틈은 몸 폭 0.44m와 여유 0.04m를 기준으로 보행 영역에서 닫습니다. FDS의 공기 공간은 별도로 유지합니다.",
@@ -860,13 +1039,17 @@ def simulate(source, config, request, decision_provider=None):
             stair_speed = s["speed_mps"] * (1 if s.get('kind')=='fare_gate' else stair_speed_factor(s, len(occupants)))
             if native:
                 passage=native_passages[sid]
+                previous_xyz={r['agent']['agent_id']:passage.sample(r['agent']['agent_id'])[2] for r in occupants}
                 passage.advance(stair_speed/s['speed_mps'])
                 for r in occupants:
                     progress,lateral,xyz=passage.sample(r['agent']['agent_id'])
                     spec=s['native_lane_specs'][r['stair_lane']]
                     length=passage.branches[spec['branch']]['length']
                     guard=r.get('source_guard')
-                    if guard and progress*length>=2*RADIUS+.08:
+                    if guard and r.get('continuous_stair_entry'):
+                        advanced=math.dist(previous_xyz[r['agent']['agent_id']][:2],xyz[:2])/DT
+                        areas[guard['area']]['sim'].agent(guard['jid']).model.desired_speed=0. if r.get('incapacitated') else min(stair_speed,advanced)
+                    if guard and progress*length>=(entry_transition_distance(s) if r.get('continuous_stair_entry') else 2*RADIUS+.08):
                         areas[guard['area']]['sim'].mark_agent_for_removal(guard['jid']);r.pop('source_guard')
                     if not r.get('incapacitated') and (1-progress)*length<=1.15:
                         dest=landing_for(s,r['stair_lane'])
@@ -958,15 +1141,29 @@ def simulate(source, config, request, decision_provider=None):
                 flush=True,
             )
         for r in runtime.values():
+            # 진입 공간이 좁으면 보행 상태를 유지해 양보할 수 있게 한다.
+            # 먼저 queueing으로 고정하면 뒤로 물러나는 동작까지 막힌다.
+            if r['phase'] not in {'walking','queueing'} or not r.get('goal_is_portal',True):continue
+            s=stairs.get(r['target'])
+            mouth_lane=refresh_stair_mouth_queue(r,s,now) if native and s and s.get('kind') in {'stairs','fare_gate'} else None
+            if r['phase']=='queueing':continue
+            at_entry=(mouth_lane is not None if native and s and s.get('kind') in {'stairs','fare_gate'} else
+                      math.dist(r['pos'],r['goal'])<(0.10 if native else .6))
+            if mouth_lane is not None:r['entry_lane']=mouth_lane
             if (
                 r["phase"] == "walking"
                 and r.get("goal_is_portal", True)
-                and (math.dist(r["pos"], r["goal"]) < (0.10 if native else 0.6))
+                and at_entry
+                and (not native or portal_entry_clear(
+                    areas[r['area']]['sim'], r['jid'], stairs[r['target']], r['entry_lane'],continuous=True))
             ):
                 r.update(phase="queueing", arrived_at=now)
         waiting_by_connector, occupied_by_connector = connector_admissions(runtime, stairs)
         for sid, s in stairs.items():
             waiting = waiting_by_connector[sid]
+            if fire and stair_fire_closure(c,sid,now):
+                from persona_evac.integration.emergency_stair_egress import eligible_fire_stair_waiters
+                waiting=eligible_fire_stair_waiters(c,sid,s,waiting,now)
             occupied = occupied_by_connector[sid]
             if (
                 waiting
@@ -982,7 +1179,9 @@ def simulate(source, config, request, decision_provider=None):
                     ):
                         continue
                     if native:
-                        if native_passages[sid].can_enter(lane):free.append(lane)
+                        if s.get('kind') in {'stairs','fare_gate'}:
+                            if any(r['entry_lane']==lane and native_passages[sid].can_enter(lane,r['pos']) for r in waiting):free.append(lane)
+                        elif native_passages[sid].can_enter(lane):free.append(lane)
                         continue
                     if now - lane_entry.get((sid, lane), -1000000.0) < stair_gap / s["speed_mps"]:
                         continue
@@ -999,19 +1198,28 @@ def simulate(source, config, request, decision_provider=None):
                     free.append(lane)
                 if not free:
                     continue
-                ready = next((r for r in waiting if r["entry_lane"] in free), None)
+                ready = next((r for r in waiting if r["entry_lane"] in free
+                              and (not native or portal_entry_clear(
+                                  areas[r['area']]['sim'], r['jid'], s, r['entry_lane'],continuous=True))), None)
                 if ready is None:
                     continue
                 r = ready
                 lane = r["entry_lane"]
-                if native and not native_passages[sid].enter(r['agent']['agent_id'],lane,s['speed_mps']):
+                continuous=r['pos'] if native and s.get('kind') in {'stairs','fare_gate'} else None
+                if native and not native_passages[sid].enter(r['agent']['agent_id'],lane,s['speed_mps'],continuous):
                     continue
+                if r.get('emergency_ascent'):
+                    r['agent'].setdefault('emergency_stair_entries',[]).append({'time_s':now,'stair_id':sid,'lane':lane})
                 r.update(stair_lane=lane, stair_distance=0)
+                r['continuous_stair_entry']=continuous is not None
                 r["stair_destination"] = landing_for(s, lane)
                 lane_entry[sid, lane] = now
                 r["stair_start"] = location(r)
                 if native:
-                    areas[r['area']]['sim'].agent(r['jid']).model.desired_speed=0
+                    if continuous is not None:
+                        start_stair_entry_shadow(areas[r['area']]['sim'],areas[r['area']]['geometry'],r['jid'],s,lane,s['speed_mps'])
+                        r['continuous_stair_entry']=True
+                    else:areas[r['area']]['sim'].agent(r['jid']).model.desired_speed=0
                     r['source_guard']={'area':r['area'],'jid':r['jid']}
                 else:areas[r["area"]]["sim"].mark_agent_for_removal(r["jid"])
                 r.update(phase="on_stairs", ready_at=now + s["travel_time_s"])
@@ -1062,6 +1270,8 @@ def simulate(source, config, request, decision_provider=None):
                     )
             if r["phase"] != "walking":
                 speed = 0
+            if fire:
+                speed=private.sensor.fire_barriers.limit_speed(r,now,DT,speed,RADIUS)
             r['intended_walk_speed']=speed
             visibility_blocked=False
             if r["phase"] == "walking":
@@ -1070,6 +1280,7 @@ def simulate(source, config, request, decision_provider=None):
                     bool(r.get('navigation_blocked')) and r.get('movement_block_reason')=='visibility')
                 if r.get('navigation_blocked') or not target_visible:
                     speed=0
+                if r.get('yield_holding'):speed=0
             record_visibility_block(r['agent'],now,visibility_blocked)
             actor.model.desired_speed = speed
         if tick % 10 == 0:
@@ -1082,22 +1293,16 @@ def simulate(source, config, request, decision_provider=None):
                 update_stall_state(r,now)
                 movement_allowed=area['sim'].agent(r['jid']).model.desired_speed>0 and not r.get('navigation_blocked')
                 wall_retry=(r.get('movement_block_reason')=='route_unavailable' and bool(r.get('blocked_motion_target')))
-                if not r['passing'] and (movement_allowed or wall_retry) and now-r['stall_since']>2.5 and now>=r['yield_after']:
+                if not r['passing'] and (movement_allowed or wall_retry) and now-r['stall_since']>recovery_wait_s(r) and now>=r['yield_after']:
                     helper_sim, helper_geom = private.visible_helper(r, now)
                     points = None
                     blocker_ids=[]
-                    gate_merge=None
+                    portal_merge=None
                     wall_recovery=False
                     if movement_allowed and helper_geom.covers(Point(r["pos"])) and helper_geom.covers(Point(r["goal"])):
                         try:
                             inactive={o['jid'] for o in runtime.values() if o['area']==r['area'] and o['phase'] in {'on_stairs','evacuated'}}
-                            if r.get('goal_is_portal') and stairs.get(r['target'],{}).get('kind')=='fare_gate':
-                                gate_merge=plan_gate_approach_yield(helper_sim,helper_geom,r['jid'],r['goal'],goal_stage,inactive)
-                            if gate_merge is not None:
-                                points=gate_merge['waypoints']
-                            else:
-                                points = plan_yield(helper_sim,helper_geom,r['jid'],r['goal'],goal_stage,
-                                                    inactive,blocker_ids=blocker_ids)
+                            points,portal_merge=plan_crowd_recovery(helper_sim,helper_geom,r,inactive,blocker_ids,now=now)
                         except RuntimeError:
                             pass
                     if not points and (wall_retry or not r.get('goal_is_portal')):
@@ -1108,7 +1313,7 @@ def simulate(source, config, request, decision_provider=None):
                         r.update(
                             passing=True,
                             manoeuvre_waypoints=(r['manoeuvre_waypoints'] if wall_recovery else helper_sim.waypoint_positions),
-                            yield_after=now + 4,
+                            yield_after=now + (1. if r.get('portal_kind')=='fare_gate' else 4.),
                             stall_origin=r["pos"],
                             stall_since=now,
                         )
@@ -1118,12 +1323,13 @@ def simulate(source, config, request, decision_provider=None):
                             "floor": r["floor"],
                             "waypoints": points,
                             "observation_id": r.get("local_motion_observation_id"),
-                            "cause": ("visible_gate_approach_yield" if gate_merge else
+                            "cause": (("visible_gate_approach_yield" if stairs.get(r['target'],{}).get('kind')=='fare_gate'
+                                       else "visible_portal_approach_yield") if portal_merge else
                                       "visible_wall_recovery" if wall_recovery else "visible_person_blocking_path"),
-                            **({'priority_jps_id':gate_merge['priority_jps_id']} if gate_merge else {}),
+                            **({'priority_jps_id':portal_merge['priority_jps_id']} if portal_merge else {}),
                         }
                         yield_plans.append(event)
-                        start_manoeuvre(r,event,'yielding' if gate_merge else
+                        start_manoeuvre(r,event,'yielding' if portal_merge else
                                         'route_recovery' if wall_recovery else 'overtaking',now)
                         for other in runtime.values():
                             if other['area']!=r['area'] or other['jid'] not in blocker_ids:continue

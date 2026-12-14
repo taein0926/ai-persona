@@ -110,7 +110,9 @@ def write_station_fds(config,path,audit_path=None):
         "&DUMP DT_SLCF=2.0, DT_HRR=2.0 /","&MISC TMPA=20.0 /",
         "&REAC FUEL='PROPANE', SOOT_YIELD=0.06, CO_YIELD=0.01 /"])
     for i,stage in enumerate(config['fire']['stages']):
-        lines.append(f"&SURF ID='CAR_{i}', HRRPUA=1000.0, RAMP_Q='GROWTH_{i}', COLOR='RED' /")
+        _,_,width,height=stage['rect']
+        hrrpua=float(stage['peak_hrr_kw'])/(width*height)
+        lines.append(f"&SURF ID='CAR_{i}', HRRPUA={hrrpua}, RAMP_Q='GROWTH_{i}', COLOR='RED' /")
         for t,value in sorted({0:0,stage['start_s']:0,stage['full_s']:1,config['fire']['time_end_s']:1}.items()):
             lines.append(f"&RAMP ID='GROWTH_{i}', T={t}.0, F={value}.0 /")
     boxes=solid_boxes(grid['solid'])

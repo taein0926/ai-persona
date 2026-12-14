@@ -130,6 +130,7 @@ def test_a_stalled_active_recovery_releases_the_passing_lock_and_closes_its_even
     assert not r['passing'] and tick*.05<=3.5
     assert event['outcome']=='stalled_replan' and event['end_s']==tick*.05
     assert r['agent']['local_recovery_replans'] and r['yield_after']<=tick*.05
+    assert r['failed_manoeuvres'][-1]['waypoint']==bad
     assert r.get('movement_block_reason')!='visibility'
 
 def test_slow_but_steadily_progressing_recovery_is_not_cancelled():

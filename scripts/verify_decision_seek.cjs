@@ -22,10 +22,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
       if(r.request().method()!=='GET')posts.push(r.request().method());
       return r.fulfill({json:fixture});
     });
-    await page.goto('http://localhost:8010/',{waitUntil:'domcontentloaded'});
+    await page.goto('http://localhost:8010/?result=ui-fixture',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>typeof state!=='undefined'&&state.hasResults);
     await page.evaluate(()=>seekToTime(15));
-    await page.locator('[data-section="history"] > summary').click();
+    assert.equal(await page.locator('[data-section="history"] > summary').count(),0);
     assert.equal(await page.locator('#decisionLog button').count(),3);
     await page.locator('#play').click();
     await page.locator('#decisionLog [data-decision-time="7.15"]').click();
@@ -35,7 +35,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     assert.equal(await page.locator('#clock').innerText(),'7.2초');
     assert.match(await page.locator('.agent-decision-row').innerText(),/7\.2초/);
     assert.equal(await page.locator('#decisionLog button').count(),2);
-    assert(await page.locator('[data-section="history"]').evaluate(n=>n.open));
+    assert(await page.locator('[data-section="history"]').isVisible());
     assert.equal(await page.locator('#decisionLog [data-decision-time="7.15"]').evaluate(n=>n===document.activeElement),true);
     const expected=await page.evaluate(()=>xy({...state.data.agents[0].spawn,x:state.data.agents[0].spawn.x+7.15/2}));
     const actual=await page.evaluate(()=>position(state.data.agents[0],state.time).pos);
@@ -61,21 +61,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
         priority:'risk',requested_movement:'continue',executed_target:'explore:none'}));
       resetPrivatePlayback(state.data);select(1);seekToTime(2.5);
     });
-    assert(await page.locator('[data-section="history"]').evaluate(n=>n.open));
+    assert(await page.locator('[data-section="history"]').isVisible());
     assert.equal(await page.locator('#decisionLog button').count(),5);
-    assert(await page.locator('#decisionLog').evaluate(n=>n.scrollHeight===n.clientHeight));
+    assert(await page.locator('#decisionLog').evaluate(n=>n.clientHeight>0&&n.clientHeight<=n.scrollHeight));
     await page.evaluate(()=>seekToTime(3));
     assert.equal(await page.locator('#decisionLog button').count(),6);
     assert(await page.locator('#decisionLog').evaluate(n=>{
       const five=[...n.children].slice(0,5).reduce((sum,row)=>sum+row.getBoundingClientRect().height,0);
-      return Math.abs(n.clientHeight-five)<1&&n.scrollHeight>n.clientHeight
+      return n.clientHeight>0&&n.clientHeight<=Math.ceil(five)&&n.scrollHeight>n.clientHeight
         &&n.children[5].getBoundingClientRect().top>=n.getBoundingClientRect().bottom-1;
     }));
     for(const width of [1100,390,1440]){
       await page.setViewportSize({width,height:900});
       assert(await page.locator('#decisionLog').evaluate(n=>{
         const five=[...n.children].slice(0,5).reduce((sum,row)=>sum+row.getBoundingClientRect().height,0);
-        return Math.abs(n.clientHeight-five)<1;
+        const panel=n.closest('.inspector-content');
+        return n.clientHeight>0&&n.clientHeight<=Math.ceil(five)
+          &&(getComputedStyle(panel).overflowY==='visible'||panel.scrollHeight<=panel.clientHeight+1);
       }));
     }
     await page.evaluate(()=>seekToTime(10));
@@ -100,7 +102,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     assert.deepEqual(errors,[]);assert.deepEqual(posts,[]);
     const dir='output/qa/decision_seek_20261103';fs.mkdirSync(dir,{recursive:true});
     await page.screenshot({path:dir+'/screen.png'});
-    fs.writeFileSync(dir+'/report.json',JSON.stringify({status:'통과',checks:['정확한 판단 시각 이동','재생 일시정지','키보드 선택','선택 승객 유지','위치·최근 판단·기록 갱신','기록 펼침 유지','되감기·초기화·시간바 호환','재생 중 새 판단 자동 스크롤','새 기록이 없을 때 스크롤 위치 유지','5개까지 표시·6개부터 내부 스크롤','화면 폭 변경 시 5개 높이 유지'],errors,posts},null,2));
-    console.log('판단 기록 5개 표시·6개부터 스크롤·최신 기록 자동 이동·시각 선택 검증 통과');
+    fs.writeFileSync(dir+'/report.json',JSON.stringify({status:'통과',checks:['정확한 판단 시각 이동','재생 일시정지','키보드 선택','선택 승객 유지','위치·최근 판단·기록 갱신','기록 상시 표시','되감기·초기화·시간바 호환','재생 중 새 판단 자동 스크롤','새 기록이 없을 때 스크롤 위치 유지','남은 높이에 맞춘 최대 5개 표시','화면 폭 변경 시 패널 전체 스크롤 방지'],errors,posts},null,2));
+    console.log('판단 기록 최대 5개 표시·내부 스크롤·최신 기록 이동·시각 선택 검증 통과');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

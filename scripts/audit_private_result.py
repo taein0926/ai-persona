@@ -101,9 +101,12 @@ def audit_native_passages(result, config):
 
 def audit(path,source_path=Path('output/gaehwasan/persona_source.json')):
     r=json.loads(path.read_text(encoding='utf-8'))
+    from persona_evac.persona.population_inputs import population_input_paths
+    source_path, config_path = population_input_paths(source_path, Path('configs/scenarios/gaehwasan.json'), len(r['agents']))
     source=json.loads(source_path.read_text(encoding='utf-8'))
     originals={a['persona']['uuid']:a for a in source['variants']['C']}
-    raw={p['uuid']:p for p in map(json.loads,Path('data/raw/nemotron_personas_100.jsonl').read_text(encoding='utf-8').splitlines())}
+    raw_path=Path(source['provenance'].get('snapshot_path','data/raw/nemotron_personas_100.jsonl'))
+    raw={p['uuid']:p for p in map(json.loads,raw_path.read_text(encoding='utf-8').splitlines())}
     agents={a['agent_id']:a for a in r['agents']}
     assert len({a['persona']['uuid'] for a in agents.values()})==len(agents)
     assert policy_matches(r)
@@ -218,7 +221,7 @@ def audit(path,source_path=Path('output/gaehwasan/persona_source.json')):
     native=bool(r['scenario'].get('jupedsim_connections',{}).get('enabled'))
     native_report=None
     if native:
-        config=json.loads(Path('configs/scenarios/gaehwasan.json').read_text(encoding='utf-8'))
+        config=json.loads(config_path.read_text(encoding='utf-8'))
         native_report=audit_native_passages(r,config)
         from persona_evac.integration.station_connectors import compile_network,path_length
         stairs=compile_network(config)['connectors']
@@ -239,6 +242,7 @@ def audit(path,source_path=Path('output/gaehwasan/persona_source.json')):
                 minimum=min(minimum,gap);pairs+=1
                 if not native:assert gap>=.999,(sid,lane,t,gap)
     diagnostics=r['movement_diagnostics']
+    assert diagnostics['overlap_pair_steps']==0, '층 보행 중 허용 간격을 넘는 몸 겹침이 있습니다.'
     for plan in diagnostics['overtake_plans']:
         threshold=r['scenario']['movement']['overtaking_policy']['fast_threshold_mps']
         assert historical_intentional_overtake_allowed(agents[plan['agent_id']],plan['desired_speed_mps'],threshold)
@@ -249,7 +253,7 @@ def audit(path,source_path=Path('output/gaehwasan/persona_source.json')):
     fds_checked=0
     if r['fire']['enabled']:
         from persona_evac.integration.fds_environment import FireField
-        config=json.loads(Path('configs/scenarios/gaehwasan.json').read_text(encoding='utf-8'))
+        config=json.loads(config_path.read_text(encoding='utf-8'))
         field=FireField(config)
         assert field.meta['fields_sha256']==r['fire']['metadata']['fields_sha256']
         assert r['summary']['total_time_s']<=float(field.times[-1])-field.offset+1e-5
@@ -288,7 +292,27 @@ def audit(path,source_path=Path('output/gaehwasan/persona_source.json')):
         'stair_used_lanes':{sid:len({p['lane'] for p in r['passages'] if p['stair_id']==sid}) for sid in stairs},
         'overtake_intents':sum(d['requested_movement']=='overtake' for d in r['decisions']),
         'overtake_plans':len(diagnostics['overtake_plans']),'completed_overtakes':len(diagnostics['overtakes'])}
-    if native:report['native_connection_checks']=native_report
+    if native:
+        report['native_connection_checks']=native_report
+        from persona_evac.integration.connector_stalls import audit_connector_approaches
+        from persona_evac.integration.station_connectors import compile_network
+        report['connector_approach_checks']=audit_connector_approaches(r,compile_network(config))
+        report['passed']=report['connector_approach_checks']['passed']
+        if report['passed']:
+            report['checks_passed'].append('전체 시간 구간의 30초 이상 시설 입구 정체 없음')
+        else:
+            report['checks_requiring_review']=['도중 해소 여부와 무관한 시설 입구 장기 정체']
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('movement_recurrence',Path(__file__).with_name('audit_movement_recurrence.py'))
+        recurrence_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(recurrence_module)
+        recurrence=recurrence_module.scan(r,compile_network(config))
+        report['movement_recurrence_checks']=recurrence['recurrence_validation']
+        report['movement_recurrence_candidate_counts']={k:len(recurrence[k]) for k in ('long_facility_dwell','loop_candidates')}
+        if recurrence['recurrence_validation']['passed']:
+            report['checks_passed'].append('빈 개찰구 앞 장기 체류·목표 변경 왕복·정보 획득 없는 장시간 탐색 왕복 재발 없음')
+        else:
+            report['passed']=False
+            report.setdefault('checks_requiring_review',[]).append('개찰구 반복 양보 또는 탐색 목표 변경 왕복 재발 후보')
     report['interpretation_limit']='동일 상황의 통제 시험 이외의 개인차에는 위치·관측·경험 차이가 포함되므로 성격의 인과 효과를 단정하지 않습니다.'
     atomic_json(path.with_suffix('.audit.json'),report)
     return report
@@ -308,4 +332,6 @@ def historical_intentional_overtake_allowed(agent,effective_speed,fast_threshold
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('result',type=Path);args=parser.parse_args()
-    print(json.dumps(audit(args.result),ensure_ascii=False,indent=2))
+    report=audit(args.result)
+    print(json.dumps(report,ensure_ascii=False,indent=2))
+    raise SystemExit(0 if report.get('passed',True) else 1)

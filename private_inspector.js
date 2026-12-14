@@ -38,10 +38,24 @@ function reconcileChildren(parent,children){
   while(parent.childNodes.length>children.length)parent.lastChild.remove();
 }
 function fitDecisionLog(log){
-  if(!log?.closest('details')?.open)return;
-  const height=[...log.children].slice(0,5).reduce((sum,row)=>sum+row.getBoundingClientRect().height,0);
+  if(!log)return;
+  const rows=[...log.children].slice(0,5).map(row=>row.getBoundingClientRect().height);
+  let available=rows.reduce((sum,height)=>sum+height,0);
+  const panel=log.closest('.inspector-content');
+  if(panel&&getComputedStyle(panel).overflowY!=='visible'){
+    const bottom=panel.lastElementChild.getBoundingClientRect().bottom-panel.getBoundingClientRect().top
+      +panel.scrollTop+parseFloat(getComputedStyle(panel).paddingBottom);
+    const otherHeight=bottom-log.getBoundingClientRect().height;
+    available=Math.min(available,Math.max(0,panel.clientHeight-otherHeight-1));
+  }
+  let height=0;
+  for(const rowHeight of rows){
+    if(height+rowHeight>available+.1)break;
+    height+=rowHeight;
+  }
   log.style.maxHeight=`${Math.ceil(height)}px`;
 }
+document.getElementById('personDetails')?.addEventListener('toggle',()=>fitDecisionLog(document.getElementById('decisionLog')),true);
 function personalAt(agent,time,p){
   const ttl=state.data.agent_policy?.observation_policy?.current_observation_ttl_s??3;
   const playback=ensurePrivatePlayback(),rows=agent.observations||[];
@@ -62,14 +76,15 @@ function personalAt(agent,time,p){
   const view=throughTime(agent.people_observations||[],time).at(-1);
   return {known:new Map(known),local,view,peopleCurrent:view&&p.status!=='on_stairs'&&p.status!=='evacuated'&&view.floor===p.floor&&time-view.time_s<=ttl};
 }
-function privateTarget(id,agent){
+function privateTarget(id){
   if(!id||id==='explore:none')return '다음 경로 미확보';
   if(id.startsWith('explore:'))return '관측한 공간의 탐색 경계';
-  const local=agent.personal_knowledge?.local_ids?.[id];
-  const scenario=state.data.scenario;
-  const kind=(scenario.fare_gates||[]).some(gate=>gate.id===id)||scenario.stairs.some(stair=>stair.id===id&&stair.kind==='fare_gate')?'개찰구':'계단';
-  const number=/^L(\d+)$/.exec(local||'');
-  return number?`${kind} ${number[1]}`:local||`발견한 ${kind}`;
+  return stationFacilityLabel(id);
+}
+function privateCurrentTarget(agent,p,time){
+  const latest=privateRows('decisions',agent.agent_id,time).at(-1);
+  const nav=privateRows('navigation_updates',agent.agent_id,time).at(-1);
+  return p.status==='on_stairs'?p.segment?.stair_id:nav&&(!latest||nav.time_s>=latest.time_s)?nav.target:latest?.executed_target;
 }
 function agentTraitOverview(agent){
   const section=el('section',{class:'agent-traits','aria-label':'성향'}),profile=agent.experimental_profile;
@@ -102,7 +117,7 @@ function appendSummaryRow(body,label,value,className=''){
 }
 function appendKnowledgeRows(body,agent,p){
   const info=personalAt(agent,state.time,p);
-  const stairIds=new Set(state.data.scenario.stairs.filter(stair=>stair.kind!=='fare_gate').map(stair=>stair.id));
+  const stairIds=new Set(state.data.scenario.stairs.filter(stair=>stair.kind!=='fare_gate'&&stair.kind!=='exit').map(stair=>stair.id));
   const knownStairs=[...info.known].filter(([id])=>stairIds.has(id));
   const connections=knownStairs.filter(([,k])=>k.to_floor).length;
   appendSummaryRow(body,'아는 계단',`${knownStairs.length}개 · 층 연결 ${connections}개`,'agent-knowledge-row');
@@ -129,23 +144,24 @@ function drawPrivateInspector(){
   movement.append(rows);box.append(movement);
   box.append(agentClassificationEvidence(a,opened));
   const latest=privateRows('decisions',a.agent_id,state.time).at(-1);
-  const nav=privateRows('navigation_updates',a.agent_id,state.time).at(-1);
   const summary=el('div',{class:'agent-summary'});
   const location=p.status==='on_stairs'?'층간 계단':p.floor==='OUTSIDE'?'지상':p.floor;
-  const target=p.status==='on_stairs'?p.segment?.stair_id:nav&&(!latest||nav.time_s>=latest.time_s)?nav.target:latest?.executed_target;
-  const targetText=state.hasResults&&p.status==='incapacitated'?'대피 불능':state.hasResults&&p.status==='evacuated'?'대피 완료':!state.hasResults?'계산 대기':p.status==='pre_moving'?'대피 시작 대기':target?.startsWith('explore:')&&target!=='explore:none'?'관측한 공간 탐색 중':privateTarget(target,a);
-  const positionTable=el('table',{class:'agent-position-facts','aria-label':'현재 위치와 목표, 개인이 아는 정보, 최근 판단'}),positionRows=el('tbody'),positionRow=el('tr');
+  const target=privateCurrentTarget(a,p,state.time);
+  const evacuated=state.hasResults&&p.status==='evacuated';
+  const targetLabel=evacuated?'대피 완료':'목표';
+  const targetText=state.hasResults&&p.status==='incapacitated'?'대피 불능':evacuated?(a.exit_id?stationFacilityLabel(a.exit_id):'출구 기록 없음'):!state.hasResults?'계산 대기':p.status==='pre_moving'?'대피 시작 대기':target?.startsWith('explore:')&&target!=='explore:none'?'관측한 공간 탐색 중':privateTarget(target);
+  const positionTable=el('table',{class:'agent-position-facts','aria-label':`현재 위치와 ${evacuated?'대피 결과':'목표'}, 개인이 아는 정보, 최근 판단`}),positionRows=el('tbody'),positionRow=el('tr');
   const columns=el('colgroup');
-  for(const width of ['36px','68px','36px',null])columns.append(el('col',width?{style:`width:${width}`} : {}));
+  for(const width of ['44px','80px',evacuated?'80px':'44px',null])columns.append(el('col',width?{style:`width:${width}`} : {}));
   positionTable.append(columns);
-  for(const [label,value] of [['위치',location],['목표',targetText]]){
+  for(const [label,value] of [['위치',location],[targetLabel,targetText]]){
     const headerId=label==='위치'?'agent-location-label':'agent-target-label';
     positionRow.append(el('th',{id:headerId},label),el('td',{headers:headerId,title:value},value));
   }
   positionRows.append(positionRow);
   appendKnowledgeRows(positionRows,a,p);
   const exposure=gasExposureAt(a,state.time);
-  const exposureText=!state.hasResults?'계산 후 표시됩니다.':exposure?`FED ${exposure.fed.toFixed(3)} / 대피 불능 기준 1.0`:a.gas_exposure_history?.length?'노출 계산 전':'기록 없음';
+  const exposureText=!state.hasResults?'계산 후 표시됩니다.':exposure?`FED ${exposure.fed.toFixed(3)} / 기준 1.0`:a.gas_exposure_history?.length?'노출 계산 전':'기록 없음';
   appendSummaryRow(positionRows,'가스 노출',exposureText,'agent-gas-row');
   let decisionText=state.hasResults?'아직 판단 기록 없음':'계산 후 표시됩니다.';
   if(latest){
@@ -154,14 +170,9 @@ function drawPrivateInspector(){
   }
   appendSummaryRow(positionRows,'최근 판단',decisionText,'agent-decision-row');
   positionTable.append(positionRows);summary.append(positionTable);
-  if(state.hasResults&&p.status==='evacuated'){
-    const completed=el('section',{class:'agent-completion'});
-    completed.append(el('strong',{},'대피 완료'),el('p',{},`${a.evacuation_time_s.toFixed(1)}초 · ${state.data.scenario.exit_labels?.[a.exit_id]||a.exit_id||'지상'}`));
-    summary.append(completed);
-  }
   if(state.hasResults&&p.status==='incapacitated'){
-    const stopped=el('section',{class:'agent-completion'});
-    stopped.append(el('strong',{},'가스 노출로 대피 불능'),el('p',{},`${a.incapacitated_at_s.toFixed(1)}초 · FED 1.0 이상`));
+    const stopped=el('section',{class:'agent-completion','aria-label':'가스 대피 불능 정보'});
+    stopped.append(el('p',{},`${a.incapacitated_at_s.toFixed(1)}초 · FED 1.0 이상`));
     summary.append(stopped);
   }
   box.append(summary);
@@ -173,13 +184,12 @@ function drawPrivateInspector(){
   const sameAgent=previousLog?.dataset.agentId===String(a.agent_id);
   const scrollTop=sameAgent?previousLog.scrollTop:0;
   const followLatest=state.playing&&sameAgent&&decisions.length>previousLog.childElementCount;
-  const history=el('details',{'data-section':'history',class:'assumptions'}),log=el('div',{id:'decisionLog','data-agent-id':a.agent_id});
+  const history=el('section',{'data-section':'history',class:'decision-history','aria-label':'판단 기록'}),log=el('div',{id:'decisionLog','data-agent-id':a.agent_id});
   log.style.maxHeight=previousLog?.style.maxHeight||'';
-  history.open=opened.has('history');history.append(el('summary',{},'판단 기록'),log);
-  history.addEventListener('toggle',()=>{if(history.isConnected)fitDecisionLog(log);});
+  history.append(el('h4',{},'판단 기록'),log);
   log.append(...decisions.map(d=>{
     const row=el('button',{type:'button',class:'decision-row','data-decision-time':d.time_s,title:`${d.time_s.toFixed(1)}초로 이동`});
-    row.append(el('b',{},`${d.time_s.toFixed(1)}초 · ${priorityNames[d.priority]||d.priority}`),el('span',{},`${actionLabels[d.requested_movement]} → ${privateTarget(d.executed_target,a)}`));
+    row.append(el('span',{class:'decision-meta'},`${d.time_s.toFixed(1)}초 · ${priorityNames[d.priority]||d.priority}`),el('span',{},`${actionLabels[d.requested_movement]} → ${privateTarget(d.executed_target)}`));
     row.addEventListener('click',()=>{
       seekToTime(d.time_s);
       $('decisionLog').querySelector(`[data-decision-time="${d.time_s}"]`)?.focus({preventScroll:true});

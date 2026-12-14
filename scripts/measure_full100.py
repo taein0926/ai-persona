@@ -71,7 +71,7 @@ def main():
     source=json.loads(source_path.read_text(encoding='utf-8'))
     config=json.loads(config_path.read_text(encoding='utf-8'))
     signature=station_signature();source_hash=sha(source_path);config_hash=sha(config_path)
-    request=StationRequest(agent_count=100,behavior_mode='qwen',fire_mode='fds',duration_s=600,experiment_seed=20261027)
+    request=StationRequest(agent_count=100,behavior_mode='gemma',fire_mode='fds',duration_s=600,experiment_seed=20261027)
     local=LocalOllama();local.settings['num_ctx']=4096
     initialized=initialize_station(source,config,request)
     profiles=ExperimentalProfiles(Path(os.environ['PERSONA_EVAC_OUTPUT'])/'gaehwasan/private_profile_cache',local,request.experiment_seed)

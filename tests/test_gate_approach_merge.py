@@ -13,7 +13,7 @@ from persona_evac.integration.personal_space import OccludedSensor
 from persona_evac.integration.private_agents import PrivateController,VisibleSimulation
 from persona_evac.integration.station_connectors import compile_network,NativePassage
 from persona_evac.integration.station_dynamics import (
-    make_simulation,parameters,plan_yield,plan_gate_approach_yield,visible_motion_target,
+    make_simulation,parameters,plan_yield,plan_gate_approach_yield,visible_motion_target,portal_entry_clear,
 )
 
 CASES=json.loads(Path('tests/fixtures/recorded_gate_merges.json').read_bytes())
@@ -85,7 +85,7 @@ def replay(case,speed=1.,reverse_ids=False,recovery=True):
             assert gap>=.43,(aid,bid,now,gap)
         for r in active:
             aid=r['agent']['agent_id']
-            if math.dist(r['pos'],goal)<.1 and passage.can_enter(0):
+            if math.dist(r['pos'],goal)<.1 and passage.can_enter(0) and portal_entry_clear(sim,r['jid'],connector,0):
                 assert passage.enter(aid,0,1.)
                 sim.agent(r['jid']).model.desired_speed=0.;r['phase']='on_stairs';entered.append((aid,now))
         assert len(passage.occupants)<=1
@@ -100,7 +100,8 @@ def test_recorded_gate_merges_clear_with_one_person_yielding(case,speed,reverse_
     record_property('completion_times_s',json.dumps(completed,sort_keys=True))
     record_property('entry_times_s',json.dumps(entered))
     record_property('minimum_center_distance_m',minimum)
-    assert len(completed)==2 and max(completed.values())<12,(completed,entered,routes)
+    # 층 쪽 몸 간격까지 확보한 뒤 진입하므로 기존 12초보다 대기가 늘 수 있다.
+    assert len(completed)==2 and max(completed.values())<15,(completed,entered,routes)
     assert routes and minimum>=.43
 
 

@@ -152,7 +152,7 @@ def test_setup_query_validates_population_and_pause_guard_remains(api_files,monk
     module,write,config,_=api_files
     with TestClient(module.app) as client:
         assert client.get('/api/gaehwasan/setup?agent_count=9').status_code==422
-        assert client.get('/api/gaehwasan/setup?agent_count=101').status_code==422
+        assert client.get('/api/gaehwasan/setup?agent_count=201').status_code==422
     config['simulation_enabled']=False;write('configs/scenarios/gaehwasan.json',config)
     monkeypatch.setattr(module,'simulate_station',lambda *a,**kw:pytest.fail('보류 상태 계산 금지'))
     assert not module.gaehwasan_setup()['calculation_available']

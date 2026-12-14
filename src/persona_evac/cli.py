@@ -20,7 +20,8 @@ def main() -> None:
     station.add_argument("--output", type=Path, default=Path("output/gaehwasan/results.json"))
     station.add_argument("--agent-count", type=int, default=100)
     station.add_argument("--fire", action="store_true")
-    station.add_argument("--qwen", action="store_true")
+    station.add_argument("--gemma", action="store_true",help="로컬 Gemma 판단을 사용합니다.")
+    station.add_argument("--qwen", dest="gemma", action="store_true",help=argparse.SUPPRESS)
     station.add_argument('--experiment-seed',type=int,default=20261027)
     station.add_argument('--duration-s',type=float,default=600)
     station.add_argument('--profile-method',choices=['keyword_candidates','full_persona'])
@@ -46,7 +47,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "run-gaehwasan":
         print(run_station(args.source, Path("configs/scenarios/gaehwasan.json"), args.output,
-                          qwen=args.qwen, agent_count=args.agent_count, fire=args.fire,
+                          gemma=args.gemma, agent_count=args.agent_count, fire=args.fire,
                           experiment_seed=args.experiment_seed,duration_s=args.duration_s,profile_method=args.profile_method))
     elif args.command == "export-gaehwasan-fire":
         from persona_evac.integration.fds_environment import export_fds

@@ -9,6 +9,7 @@ window.station3D = api;
 let renderer, scene, floorDepthScene, floorDepthRoot, structureScene, structureRoot, camera, controls, root, data, people=new Map(), paths=new Map();
 const separation=2.5;
 let selectionScene,selectionBody,labelScene,labelRoot;
+let facilityTarget=null;
 let volumeOpacity=1;
 // 승강장을 수평으로 두고 계단·출구가 위에 보이는 공통 시작 시점.
 const HOME_VIEW={target:[107.4,19,-21],offset:[-10,24,-145],zoom:1.94};
@@ -122,8 +123,9 @@ function buildStairs(s) {
       }
     }
   }
-  if(s.kind==='exit') {
-    const badge=label(s.id==='E_1'?'1번 출구':'2번 출구','#4b3e00','#ffdd54');
+  if(s.kind==='exit'){
+    const badge=label(stationFacilityLabel(s.id),'#4b3e00','#ffdd54');
+    badge.userData.facilityId=s.id;
     badge.position.copy(points.at(-1)).add(new THREE.Vector3(0,3,0));labelRoot.add(badge);
   }
 }
@@ -219,6 +221,18 @@ function updateLabels() {
   root.traverse(n=>{if(n.userData.label)n.scale.set(n.userData.labelWidth*25*units,25*units,1);});
   labelRoot?.traverse(n=>{if(n.userData.label)n.scale.set(n.userData.labelWidth*25*units,25*units,1);});
   selectionScene?.traverse(n=>{if(n.userData.label)n.scale.set(n.userData.labelWidth*25*units,25*units,1);});
+  // 출구 이름이 겹치면 현재 목표를 가장 먼저 표시한다.
+  const occupied=[],badges=labelRoot.children.filter(n=>n.userData.facilityId);
+  badges.sort((a,b)=>Number(b.userData.facilityId===facilityTarget)-Number(a.userData.facilityId===facilityTarget));
+  for(const badge of badges){
+    const selected=badge.userData.facilityId===facilityTarget,p=badge.position.clone().project(camera);
+    const x=(p.x+1)*host.clientWidth/2,y=(1-p.y)*host.clientHeight/2,w=badge.userData.labelWidth*25;
+    const rect={left:x-w/2-3,right:x+w/2+3,top:y-15,bottom:y+15};
+    badge.visible=p.z>=-1&&p.z<=1&&rect.right>0&&rect.left<host.clientWidth&&rect.bottom>0&&rect.top<host.clientHeight
+      &&(selected||!occupied.some(r=>rect.left<r.right&&rect.right>r.left&&rect.top<r.bottom&&rect.bottom>r.top));
+    badge.material.color.set(selected?'#ffe09a':'#ffffff');
+    if(badge.visible)occupied.push(rect);
+  }
 }
 function render() {
   if(!api.ready||!root)return;updateLabels();renderer.clear();renderer.render(scene,camera);
@@ -316,8 +330,8 @@ function fireUpdate(time) {
   }
   const ft=time+data.fire.metadata.fire.evacuation_start_s;
   for(const flame of flames) {
-    const s=flame.userData.stage,f=THREE.MathUtils.clamp((ft-s.start_s)/(s.full_s-s.start_s),0,1);
-    flame.visible=f>0;flame.scale.setScalar(Math.cbrt(f)*(1+.06*Math.sin(time*12+s.car_id)));
+    const s=flame.userData.stage,f=ft>=s.full_s?1:ft<s.start_s?0:THREE.MathUtils.clamp((ft-s.start_s)/(s.full_s-s.start_s),0,1);
+    flame.visible=f>0;flame.scale.setScalar(Math.cbrt(f)*(1+.06*Math.sin(time*12+(s.car_id??0))));
   }
 }
 function rebuild() {
@@ -375,8 +389,11 @@ function rebuild() {
     cells.forEach((c,i)=>{dummy.position.copy(v({floor:c.floor,x:c.x+c.w/2,y:c.y+c.h/2}));dummy.position.y+=.035;dummy.scale.set(c.w,1,c.h);dummy.updateMatrix();fireMesh.setMatrixAt(i,dummy.matrix);});root.add(fireMesh);
     const f=data.fire.metadata.fire;
     for(const stage of f.stages||[{rect:f.rect,start_s:0,full_s:f.ramp_full_s,car_id:0}]) {
-      const [x,y,w,h]=stage.rect,group=new THREE.Group();group.position.copy(v({floor:f.floor,x:x+w/2,y:y+h/2}));group.position.y+=data.scenario.train?2.4:0;
-      for(let k=0;k<5;k++) {const flame=new THREE.Mesh(new THREE.ConeGeometry(.55,2.5,7),new THREE.MeshBasicMaterial({color:k%2?0xffb32c:0xff5427}));flame.position.set((k%3-.9)*.7,1.2+Math.floor(k/3)*.3,(k%2-.5)*.8);group.add(flame);}
+      const [x,y,w,h]=stage.rect,group=new THREE.Group();group.position.copy(v({floor:f.floor,x:x+w/2,y:y+h/2}));group.position.y+=data.scenario.train&&stage.car_id!=null?2.4:0;
+      const floorFire=stage.car_id==null,cols=Math.max(1,Math.ceil(w)),rows=Math.max(1,Math.ceil(h));
+      for(let k=0;k<(floorFire?cols*rows:5);k++) {const flame=new THREE.Mesh(new THREE.ConeGeometry(.55,2.5,7),new THREE.MeshBasicMaterial({color:k%2?0xffb32c:0xff5427}));
+        if(floorFire)flame.position.set(((k%cols+.5)/cols-.5)*w,1.2,-((Math.floor(k/cols)+.5)/rows-.5)*h);
+        else flame.position.set((k%3-.9)*.7,1.2+Math.floor(k/3)*.3,(k%2-.5)*.8);group.add(flame);}
       group.userData.stage=stage;flames.push(group);root.add(group);
     }
     if(data.fire.volume) {
@@ -418,6 +435,8 @@ api.update=(result,time,selected)=>{
   if(!api.ready)return;
   if(data!==result){api.init(result);return;}
   const active=result.agents.find(a=>a.agent_id===selected);let q=null;
+  const activePosition=active?position(active,time):null;
+  facilityTarget=activePosition&&!['evacuated','incapacitated','pre_moving'].includes(activePosition.status)?stationFacilityId(privateCurrentTarget(active,activePosition,time)):null;
   for(const a of result.agents) {
     const info=pointFor(a,time),g=people.get(a.agent_id);g.visible=!!info.point;
     if(info.point)g.position.copy(info.point);

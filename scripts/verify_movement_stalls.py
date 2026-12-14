@@ -67,7 +67,7 @@ def inspect(result_path,fds_dir=None):
             first=next((p for p in option['path'] if math.dist(pos,p)>1e-7),None)
             path={**option,'id':'recorded','kind':'up_stair'}
             ctl=PrivateController.__new__(PrivateController);ctl.areas=areas;ctl.sensor=sensor;ctl.stairs={}
-            ctl.minds={aid:SimpleNamespace(pending=set())};ctl.observation=lambda *args,path=path:{'options':[path]}
+            ctl.minds={aid:SimpleNamespace(pending=set())};ctl.observation=lambda *args,path=path,**kwargs:{'options':[path]}
             runtime={'agent':{'agent_id':aid},'area':area,'floor':o['floor'],'pos':pos,'phase':'walking',
                      'goal':pos,'goal_is_portal':False,'target':'recorded','jid':1}
             ctl.update_navigation(runtime,now)
@@ -93,8 +93,8 @@ def inspect(result_path,fds_dir=None):
             'historical_nonvisibility_stalls':episodes,'distant_path_cases_checked':len(checks),
             'distant_path_people':sorted({x['agent_id'] for x in checks}),
             'distant_path_replays':checks,'distant_path_failures':failures,
-            'scope':'원본 100명 궤적 전수 스캔 및 기록된 먼 경로의 새 제어기 대조. 수정 후 전체 시뮬레이션 결과는 아직 없음.',
-            'new_llm_calls':0,'full_simulation_recalculated':False,'saved_result_modified':False}
+            'scope':'지정된 저장 궤적 전수 스캔 및 기록된 경로의 현재 제어기 대조. 이 감사 자체는 판단이나 전체 시뮬레이션을 새로 계산하지 않는다.',
+            'source_result':str(result_path),'new_llm_calls':0,'audit_runs_new_simulation':False,'saved_result_modified':False}
 
 
 if __name__=='__main__':

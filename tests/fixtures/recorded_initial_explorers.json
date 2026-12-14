@@ -1,0 +1,590 @@
+{
+  "source_sha256": "e6bf0d3526a851dd04c999d4532b330e8498ce77d67ff5b7af980b0d7c762381",
+  "cases": [
+    {
+      "agent_id": 37,
+      "spawn": {
+        "floor": "B2",
+        "x": 11,
+        "y": 30,
+        "area": "A"
+      },
+      "desired_speed_mps": 1.106848,
+      "pre_movement_s": 1.3125,
+      "experimental_profile": {
+        "classification_method": "full_persona",
+        "version": "full_persona_traits_v3",
+        "prompt_version": "full_persona_prompt_v3",
+        "policy_versions": {
+          "profile": "full_persona_traits_v3",
+          "knowledge": "personal_space_v1",
+          "observation": "occluded_perception_v1",
+          "decision": "private_strategy_v2"
+        },
+        "policy_hash": "7dcab0a8ff5b4050d7269b0fc132ea8d4d74131ac8d388ae0a578d84db32d2a6",
+        "uuid": "905b306a7a26426eb265d0e2c72d1a36",
+        "experiment_seed": 20261027,
+        "persona_sha256": "3b7607719e43a2478253b7a64c85d16cfd0249ba6b39b5ea085ed5c6f05665a6",
+        "input_fields": [
+          "persona",
+          "sex",
+          "age",
+          "province",
+          "district",
+          "occupation",
+          "arts_persona",
+          "bachelors_field",
+          "career_goals_and_ambitions",
+          "country",
+          "culinary_persona",
+          "cultural_background",
+          "education_level",
+          "family_persona",
+          "family_type",
+          "hobbies_and_interests",
+          "hobbies_and_interests_list",
+          "housing_type",
+          "marital_status",
+          "military_status",
+          "professional_persona",
+          "skills_and_expertise",
+          "skills_and_expertise_list",
+          "sports_persona",
+          "travel_persona"
+        ],
+        "input_truncated": false,
+        "inference_settings": {
+          "num_ctx": 16384,
+          "max_output_tokens": 2048,
+          "temperature": 0,
+          "seed": 20260916,
+          "think": false,
+          "prompt_batch_size": 128
+        },
+        "literal_facts": {
+          "age": 81,
+          "sex": "여자",
+          "province": "경기",
+          "district": "경기-광주시"
+        },
+        "excerpts": [],
+        "traits": {
+          "crowd_avoidance": {
+            "level": "normal",
+            "assumption": "혼자 있는 시간이 많고 외로움을 느낄 때 일부러 모임에 참여하는 모습을 보임.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "waiting_patience": {
+            "level": "high",
+            "assumption": "배달 기사가 오기 전까지 텔레비전 소리를 크게 키워놓고 기다리는 소소한 재미를 누림.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "risk_avoidance": {
+            "level": "low",
+            "assumption": "자립심을 지키기 위해 무리하지 않는 선에서 일자리를 유지하려 함.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "exploration": {
+            "level": "normal",
+            "assumption": "새로운 경험보다는 익숙하고 검증된 일상과 취미에 몰입하는 경향이 강함.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "social_following": {
+            "level": "normal",
+            "assumption": "모임에서는 분위기를 주도하는 활기찬 어른의 모습을 유지함.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "overtaking_tendency": {
+            "level": "low",
+            "assumption": "느린 앞사람을 지나쳐 가려는 적극적인 추월 의도는 관찰되지 않음.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          }
+        },
+        "model": {
+          "name": "gemma4:e2b-it-qat",
+          "digest": "07ea59a474013479c8b6b802bef095c40e964a1d776ba02f264c0e30e1aede0c"
+        }
+      }
+    },
+    {
+      "agent_id": 57,
+      "spawn": {
+        "floor": "B2",
+        "x": 14,
+        "y": 32,
+        "area": "A"
+      },
+      "desired_speed_mps": 1.18509,
+      "pre_movement_s": 1.125,
+      "experimental_profile": {
+        "classification_method": "full_persona",
+        "version": "full_persona_traits_v3",
+        "prompt_version": "full_persona_prompt_v3",
+        "policy_versions": {
+          "profile": "full_persona_traits_v3",
+          "knowledge": "personal_space_v1",
+          "observation": "occluded_perception_v1",
+          "decision": "private_strategy_v2"
+        },
+        "policy_hash": "7dcab0a8ff5b4050d7269b0fc132ea8d4d74131ac8d388ae0a578d84db32d2a6",
+        "uuid": "20df908dd5f74569b5d84158c9298a03",
+        "experiment_seed": 20261027,
+        "persona_sha256": "17a61de74de5328bdd803e1214f19a8759ef83f0bcc706a99aaccee5739add93",
+        "input_fields": [
+          "persona",
+          "sex",
+          "age",
+          "province",
+          "district",
+          "occupation",
+          "arts_persona",
+          "bachelors_field",
+          "career_goals_and_ambitions",
+          "country",
+          "culinary_persona",
+          "cultural_background",
+          "education_level",
+          "family_persona",
+          "family_type",
+          "hobbies_and_interests",
+          "hobbies_and_interests_list",
+          "housing_type",
+          "marital_status",
+          "military_status",
+          "professional_persona",
+          "skills_and_expertise",
+          "skills_and_expertise_list",
+          "sports_persona",
+          "travel_persona"
+        ],
+        "input_truncated": false,
+        "inference_settings": {
+          "num_ctx": 16384,
+          "max_output_tokens": 2048,
+          "temperature": 0,
+          "seed": 20260916,
+          "think": false,
+          "prompt_batch_size": 128
+        },
+        "literal_facts": {
+          "age": 31,
+          "sex": "남자",
+          "province": "경상북",
+          "district": "경상북-영주시"
+        },
+        "excerpts": [],
+        "traits": {
+          "crowd_avoidance": {
+            "level": "low",
+            "assumption": "혼자만의 시간을 즐기고 내향적인 성향이 강하여 혼잡을 회피하는 경향이 있습니다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "waiting_patience": {
+            "level": "normal",
+            "assumption": "실질적인 목표 달성을 위해 꾸준히 노력하는 모습에서 적절한 대기 인내심을 보입니다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "risk_avoidance": {
+            "level": "low",
+            "assumption": "거창한 성공보다는 실질적인 목표에 집중하는 태도로 위험을 회피하기보다는 계획된 위험을 감수하는 경향이 있습니다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "exploration": {
+            "level": "low",
+            "assumption": "혼자만의 공간에서 조용히 사색하는 것을 선호하여 적극적인 탐색보다는 안정적인 환경을 선호합니다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "social_following": {
+            "level": "low",
+            "assumption": "무리에 섞이지 못하고 겉돌 때도 있지만 묵묵히 자기 할 일을 해내는 독립적인 성향이 강합니다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "overtaking_tendency": {
+            "level": "low",
+            "assumption": "격렬한 운동보다는 휴식을 선호하며, 추월보다는 안정적인 움직임을 선호하는 경향이 있습니다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          }
+        },
+        "model": {
+          "name": "gemma4:e2b-it-qat",
+          "digest": "07ea59a474013479c8b6b802bef095c40e964a1d776ba02f264c0e30e1aede0c"
+        }
+      }
+    },
+    {
+      "agent_id": 58,
+      "spawn": {
+        "floor": "B2",
+        "x": 23,
+        "y": 30,
+        "area": "A"
+      },
+      "desired_speed_mps": 0.955145,
+      "pre_movement_s": 1.1875,
+      "experimental_profile": {
+        "classification_method": "full_persona",
+        "version": "full_persona_traits_v3",
+        "prompt_version": "full_persona_prompt_v3",
+        "policy_versions": {
+          "profile": "full_persona_traits_v3",
+          "knowledge": "personal_space_v1",
+          "observation": "occluded_perception_v1",
+          "decision": "private_strategy_v2"
+        },
+        "policy_hash": "7dcab0a8ff5b4050d7269b0fc132ea8d4d74131ac8d388ae0a578d84db32d2a6",
+        "uuid": "716a5db6c2c04f9982f89c137c5b2c6a",
+        "experiment_seed": 20261027,
+        "persona_sha256": "00683b144b51376d6715c83d9928602507bac3414f222140cfdbd581e3c183d4",
+        "input_fields": [
+          "persona",
+          "sex",
+          "age",
+          "province",
+          "district",
+          "occupation",
+          "arts_persona",
+          "bachelors_field",
+          "career_goals_and_ambitions",
+          "country",
+          "culinary_persona",
+          "cultural_background",
+          "education_level",
+          "family_persona",
+          "family_type",
+          "hobbies_and_interests",
+          "hobbies_and_interests_list",
+          "housing_type",
+          "marital_status",
+          "military_status",
+          "professional_persona",
+          "skills_and_expertise",
+          "skills_and_expertise_list",
+          "sports_persona",
+          "travel_persona"
+        ],
+        "input_truncated": false,
+        "inference_settings": {
+          "num_ctx": 16384,
+          "max_output_tokens": 2048,
+          "temperature": 0,
+          "seed": 20260916,
+          "think": false,
+          "prompt_batch_size": 128
+        },
+        "literal_facts": {
+          "age": 81,
+          "sex": "여자",
+          "province": "대전",
+          "district": "대전-중구"
+        },
+        "excerpts": [],
+        "traits": {
+          "crowd_avoidance": {
+            "level": "low",
+            "assumption": "혼잡 회피 성향은 여행 시 느린 속도로 걷는 활동에서 나타난다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "waiting_patience": {
+            "level": "normal",
+            "assumption": "일상적인 루틴과 여가 활동을 즐기는 모습에서 적절한 대기 인내심을 추정할 수 있다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "risk_avoidance": {
+            "level": "normal",
+            "assumption": "꼼꼼한 살림 솜씨와 소박한 생활 방식을 통해 안정적인 삶을 추구하는 경향이 보인다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "exploration": {
+            "level": "low",
+            "assumption": "오래된 골목길을 천천히 걷는 활동은 새로운 환경에 대한 적극적인 탐색보다는 익숙한 환경에서의 편안함을 중시함을 시사한다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "social_following": {
+            "level": "normal",
+            "assumption": "친목회 회원들과 함께 여행하는 활동을 통해 사회적 관계 속에서 안정감을 얻는 것으로 보인다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "overtaking_tendency": {
+            "level": "low",
+            "assumption": "여행 시 천천히 걷는 활동은 추월보다는 안정적인 속도 유지를 선호하는 경향을 반영한다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          }
+        },
+        "model": {
+          "name": "gemma4:e2b-it-qat",
+          "digest": "07ea59a474013479c8b6b802bef095c40e964a1d776ba02f264c0e30e1aede0c"
+        }
+      }
+    },
+    {
+      "agent_id": 59,
+      "spawn": {
+        "floor": "B2",
+        "x": 29,
+        "y": 27,
+        "area": "A"
+      },
+      "desired_speed_mps": 1.216177,
+      "pre_movement_s": 1.25,
+      "experimental_profile": {
+        "classification_method": "full_persona",
+        "version": "full_persona_traits_v3",
+        "prompt_version": "full_persona_prompt_v3",
+        "policy_versions": {
+          "profile": "full_persona_traits_v3",
+          "knowledge": "personal_space_v1",
+          "observation": "occluded_perception_v1",
+          "decision": "private_strategy_v2"
+        },
+        "policy_hash": "7dcab0a8ff5b4050d7269b0fc132ea8d4d74131ac8d388ae0a578d84db32d2a6",
+        "uuid": "36046e1ab13a42cea250b805c850aae0",
+        "experiment_seed": 20261027,
+        "persona_sha256": "3c6a5c44ab37bd784d0fb4806365a11be20798c470cf76622207ab1d2fc8d0c2",
+        "input_fields": [
+          "persona",
+          "sex",
+          "age",
+          "province",
+          "district",
+          "occupation",
+          "arts_persona",
+          "bachelors_field",
+          "career_goals_and_ambitions",
+          "country",
+          "culinary_persona",
+          "cultural_background",
+          "education_level",
+          "family_persona",
+          "family_type",
+          "hobbies_and_interests",
+          "hobbies_and_interests_list",
+          "housing_type",
+          "marital_status",
+          "military_status",
+          "professional_persona",
+          "skills_and_expertise",
+          "skills_and_expertise_list",
+          "sports_persona",
+          "travel_persona"
+        ],
+        "input_truncated": false,
+        "inference_settings": {
+          "num_ctx": 16384,
+          "max_output_tokens": 2048,
+          "temperature": 0,
+          "seed": 20260916,
+          "think": false,
+          "prompt_batch_size": 128
+        },
+        "literal_facts": {
+          "age": 35,
+          "sex": "여자",
+          "province": "경상북",
+          "district": "경상북-포항시 남구"
+        },
+        "excerpts": [],
+        "traits": {
+          "crowd_avoidance": {
+            "level": "high",
+            "assumption": "북적이는 곳보다는 익숙한 이웃들과 조용한 동네 카페에서 소소한 일상을 나누는 시간을 소중히 여긴다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "waiting_patience": {
+            "level": "normal",
+            "assumption": "규칙적인 삶을 지향하며 매일 정해진 시간에 출근하는 것을 목표로 한다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "risk_avoidance": {
+            "level": "normal",
+            "assumption": "거창한 성취보다는 매일 정해진 시간에 내 몫의 일을 해내는 규칙적인 삶을 지향한다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "exploration": {
+            "level": "low",
+            "assumption": "익숙한 이웃들과 조용한 동네 카페에서 소소한 일상을 나누는 시간을 소중히 여긴다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "social_following": {
+            "level": "normal",
+            "assumption": "어른들의 조언을 중요하게 여기고 경북 특유의 정서를 따른다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "overtaking_tendency": {
+            "level": "low",
+            "assumption": "느린 앞사람을 지나쳐 가려는 경향이 명확하게 언급되지 않았다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          }
+        },
+        "model": {
+          "name": "gemma4:e2b-it-qat",
+          "digest": "07ea59a474013479c8b6b802bef095c40e964a1d776ba02f264c0e30e1aede0c"
+        }
+      }
+    },
+    {
+      "agent_id": 92,
+      "spawn": {
+        "floor": "B2",
+        "x": 14,
+        "y": 30,
+        "area": "A"
+      },
+      "desired_speed_mps": 1.183418,
+      "pre_movement_s": 1.0,
+      "experimental_profile": {
+        "classification_method": "full_persona",
+        "version": "full_persona_traits_v3",
+        "prompt_version": "full_persona_prompt_v3",
+        "policy_versions": {
+          "profile": "full_persona_traits_v3",
+          "knowledge": "personal_space_v1",
+          "observation": "occluded_perception_v1",
+          "decision": "private_strategy_v2"
+        },
+        "policy_hash": "7dcab0a8ff5b4050d7269b0fc132ea8d4d74131ac8d388ae0a578d84db32d2a6",
+        "uuid": "c12dc7dabe1c418cbac6ddf0e4b31c43",
+        "experiment_seed": 20261027,
+        "persona_sha256": "dbea1b353947e8648fe7366ad31e007b4f9e59c9268b07625b28dd4d122e0a08",
+        "input_fields": [
+          "persona",
+          "sex",
+          "age",
+          "province",
+          "district",
+          "occupation",
+          "arts_persona",
+          "bachelors_field",
+          "career_goals_and_ambitions",
+          "country",
+          "culinary_persona",
+          "cultural_background",
+          "education_level",
+          "family_persona",
+          "family_type",
+          "hobbies_and_interests",
+          "hobbies_and_interests_list",
+          "housing_type",
+          "marital_status",
+          "military_status",
+          "professional_persona",
+          "skills_and_expertise",
+          "skills_and_expertise_list",
+          "sports_persona",
+          "travel_persona"
+        ],
+        "input_truncated": false,
+        "inference_settings": {
+          "num_ctx": 16384,
+          "max_output_tokens": 2048,
+          "temperature": 0,
+          "seed": 20260916,
+          "think": false,
+          "prompt_batch_size": 128
+        },
+        "literal_facts": {
+          "age": 46,
+          "sex": "남자",
+          "province": "강원",
+          "district": "강원-정선군"
+        },
+        "excerpts": [],
+        "traits": {
+          "crowd_avoidance": {
+            "level": "normal",
+            "assumption": "주로 집 마당이나 한적한 길을 걷는 등 혼잡을 피하는 경향이 뚜렷하지 않다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "waiting_patience": {
+            "level": "normal",
+            "assumption": "행정 절차 서류 작업에서 시간이 걸리는 모습을 보이며 인내심을 가지고 대처하는 편이다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "risk_avoidance": {
+            "level": "normal",
+            "assumption": "농민들의 새로운 농법 수용을 돕는 가교 역할 등 안정적인 관계 구축에 중점을 둔다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "exploration": {
+            "level": "normal",
+            "assumption": "최신 유행하는 옷이나 트로트 메들리 감상 등 다양한 분야에 관심을 가지며 탐색하는 모습을 보인다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "social_following": {
+            "level": "normal",
+            "assumption": "주변 사람들의 이동 방향을 적극적으로 따르기보다는 자신의 경험과 판단에 기반하여 행동한다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          },
+          "overtaking_tendency": {
+            "level": "low",
+            "assumption": "거창한 운동보다는 천천히 걷는 산책을 즐기며 추월에 대한 적극적인 의도가 낮다.",
+            "origin": "llm_full_persona",
+            "evidence_ids": [],
+            "distribution": null
+          }
+        },
+        "model": {
+          "name": "gemma4:e2b-it-qat",
+          "digest": "07ea59a474013479c8b6b802bef095c40e964a1d776ba02f264c0e30e1aede0c"
+        }
+      }
+    }
+  ]
+}

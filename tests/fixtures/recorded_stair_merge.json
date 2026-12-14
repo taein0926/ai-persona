@@ -1,0 +1,15 @@
+{
+  "source_run": "20261104T050042",
+  "source_sha256": "bdb0d342bcde793fe0cb77dc471dad43a527fb9b8a40d027a72f9a7df9129bda",
+  "time_s": 120,
+  "connector": "H_E",
+  "lane": 11,
+  "area": "hall",
+  "floor": "B1",
+  "goal": [136.637, 26.026366666666668],
+  "people": [
+    {"agent_id": 6, "position": [136.22206300125708, 26.016221203317006], "speed_mps": 1.216361},
+    {"agent_id": 22, "position": [136.62611055005183, 26.19042287004659], "speed_mps": 1.104116},
+    {"agent_id": 71, "position": [136.58712518793112, 25.75215338498021], "speed_mps": 1.170245}
+  ]
+}

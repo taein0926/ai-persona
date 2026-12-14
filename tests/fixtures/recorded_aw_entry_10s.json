@@ -1,0 +1,191 @@
+{
+  "source_run": "20261106T163417",
+  "source_sha256": "208010d471d54eeed75bbedcbd67a008a3290fd4ab708cb0b451935a0eb177a2",
+  "time_s": 10,
+  "people": [
+    {
+      "agent_id": 1,
+      "position": [
+        85.5947223573985,
+        28.396916961101862
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 12,
+      "position": [
+        84.99268929854968,
+        30.662861040271054
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 14,
+      "position": [
+        85.0579388671747,
+        27.049378703234844
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 28,
+      "position": [
+        84.56369921910951,
+        29.013956054106536
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 52,
+      "position": [
+        85.5555372885335,
+        30.76339678226626
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 53,
+      "position": [
+        85.590163366458,
+        29.797670800293623
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 54,
+      "position": [
+        85.58706257890383,
+        29.156178545031178
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 63,
+      "position": [
+        83.78253606561994,
+        29.405712098568184
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 64,
+      "position": [
+        85.73720153625736,
+        26.825353197293776
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 76,
+      "position": [
+        83.89325760689258,
+        28.605522399610344
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 107,
+      "position": [
+        83.48513552675956,
+        30.749051362435008
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 113,
+      "position": [
+        84.29770997363943,
+        30.817255008496733
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 132,
+      "position": [
+        86.46872733823048,
+        26.763384010110194
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 133,
+      "position": [
+        85.86565119099001,
+        26.004624523049152
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 151,
+      "position": [
+        83.09132807391796,
+        28.674783085681273
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 152,
+      "position": [
+        83.85426915472698,
+        30.238180531357628
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 153,
+      "position": [
+        84.60475112167089,
+        30.277318372392216
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 154,
+      "position": [
+        84.4790374608643,
+        29.663039760239425
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 156,
+      "position": [
+        85.44846371143554,
+        27.577838551456573
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 181,
+      "position": [
+        85.13375214151806,
+        29.359624120663593
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 182,
+      "position": [
+        85.51802301096303,
+        30.317811903707593
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 189,
+      "position": [
+        85.05379811015156,
+        29.994319823139097
+      ],
+      "status": "walking"
+    },
+    {
+      "agent_id": 192,
+      "position": [
+        85.15447172330755,
+        28.546381575184576
+      ],
+      "status": "walking"
+    }
+  ]
+}

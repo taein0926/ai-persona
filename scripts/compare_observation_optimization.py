@@ -133,7 +133,7 @@ def run(suite, variant, duration):
     try:
         with timer.span("simulate_station","other"):
             result = simulate_station(source, config, StationRequest(agent_count=100,duration_s=duration,
-                behavior_mode="qwen",fire_mode="fds",experiment_seed=20261027))
+                behavior_mode="gemma",fire_mode="fds",experiment_seed=20261027))
     finally:
         stop.set()
         thread.join()
