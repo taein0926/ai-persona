@@ -127,6 +127,35 @@ def test_missing_saved_result_remains_missing_without_computation(saved_replay):
     assert error.value.status_code == 404
 
 
+def test_status_and_compact_replay_avoid_409_and_cache_projected_gzip(saved_replay):
+    module, artifact, activation, result, _, _ = saved_replay
+    result_with_extra = deepcopy(result)
+    result_with_extra['agents'][0]['known_map'] = {'unused': 'large map'}
+    result_with_extra['agents'][0]['observations'] = [
+        {'id': 'O1', 'kind': 'local_hazard', 'time_s': 1, 'perceived': {'smoke': 'light'}},
+        {'id': 'O2', 'kind': 'space_seen', 'time_s': 2, 'new_cells': [[1, 2]]},
+    ]
+    result_with_extra['agents'][0]['people_observations'] = [
+        {'time_s': 1, 'floor': 'B2', 'people': [{'id': 2}, {'id': 3}]},
+    ]
+    artifact.write_text(json.dumps(result_with_extra), encoding='utf-8')
+    activation.write_text(json.dumps({
+        'artifact_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
+        'implementation_sha256': result_with_extra['implementation_sha256'],
+    }), encoding='utf-8')
+    with TestClient(module.app) as client:
+        status = client.get('/api/gaehwasan/status')
+        assert status.status_code == 200 and status.json() == {'mode': 'replay'}
+        first = client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'})
+        second = client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'})
+        assert first.status_code == 200 and second.status_code == 200
+        payload = second.json()
+        assert 'known_map' not in payload['agents'][0]
+        assert len(payload['agents'][0]['observations']) == 1
+        assert payload['agents'][0]['people_observations'][0]['people_count'] == 2
+        assert payload['artifact_status']['mode'] == 'stored_replay'
+
+
 def test_concurrent_result_update_returns_retry_instead_of_mixed_snapshot(saved_replay, monkeypatch):
     module, artifact, activation, _, _, _ = saved_replay
     original = module._read_json

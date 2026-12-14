@@ -499,6 +499,14 @@ async function load(payload) {
     const requestedRun=new URL(location.href).searchParams.get('result');
     const historyRun=!payload&&station==='gaehwasan'&&/^[0-9]{8}T[0-9]{6}$/.test(requestedRun||'')?requestedRun:null;
     let endpoint=historyRun?`/api/gaehwasan/history/${historyRun}`:`/api/${station}`;
+    if(!payload&&!resumed&&!historyRun&&station==='gaehwasan'){
+      const statusResponse=await fetch('/api/gaehwasan/status',{cache:'no-store'});
+      if(statusResponse.ok){
+        const status=await statusResponse.json();
+        if(status.mode==='replay')endpoint='/api/gaehwasan/replay?compact=1';
+        else if(status.mode==='setup')endpoint='/api/gaehwasan/setup';
+      }
+    }
     if(payload&&station==='gaehwasan')endpoint='/api/gaehwasan/runs';
     let response = resumed?await waitForSavedRun({run_id:running,status_url:`/api/gaehwasan/runs/${running}`}):payload&&station==='gaehwasan'?await submitSavedRun(payload):await fetch(endpoint, payload ? {cache:'no-store',method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)} : {cache:'no-store'});
     if(payload&&station==='gaehwasan'&&response.ok){
@@ -509,7 +517,7 @@ async function load(payload) {
     if(!payload&&!resumed&&!historyRun&&station==='gaehwasan'&&[404,409].includes(response.status)){
       const problem=await response.clone().json();
       if(problem.detail?.code==='station_result_outdated')
-        response=await fetch('/api/gaehwasan/replay',{cache:'no-store'});
+        response=await fetch('/api/gaehwasan/replay?compact=1',{cache:'no-store'});
       else if(problem.detail?.code==='station_result_missing')
         response=await fetch('/api/gaehwasan/setup',{cache:'no-store'});
     }
@@ -556,7 +564,7 @@ async function followPendingResult() {
           $('message').className='error';$('message').textContent='새 계산 실패 · 기존 결과 유지';return;
         }
         if(run.artifact_sha256&&run.artifact_sha256===info.active_artifact_sha256){
-          const saved=await fetch('/api/gaehwasan/replay',{cache:'no-store'});
+          const saved=await fetch('/api/gaehwasan/replay?compact=1',{cache:'no-store'});
           if(!saved.ok)throw new Error('새 결과 조회 대기');
           const result=await saved.json();
           if(result.artifact_status?.artifact_sha256!==run.artifact_sha256)throw new Error('새 결과 반영 대기');

@@ -41,7 +41,7 @@ function digest(file){return new Promise((resolve,reject)=>{
     assert.equal(snapshot.count,100);assert(snapshot.segments>0);assert(snapshot.fire_enabled);
     assert.equal(snapshot.max_time,endTime);assert(!snapshot.play_disabled);
     assert(snapshot.message.includes('저장 결과 재생'));
-    assert(responses.some(r=>r.path==='/api/gaehwasan'&&r.status===409));
+    assert(responses.some(r=>r.path==='/api/gaehwasan/status'&&r.status===200));
     assert(responses.some(r=>r.path==='/api/gaehwasan/replay'&&r.status===200));
     assert(!responses.some(r=>r.path==='/api/gaehwasan/setup'));
     const readAt=async time=>{

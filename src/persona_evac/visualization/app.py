@@ -11,8 +11,8 @@ from uuid import uuid4
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.middleware.gzip import GZipMiddleware
 
 from persona_evac.integration.pyfds_adapter import inspect_pyfds_checkout
@@ -168,8 +168,85 @@ def gaehwasan_results() -> dict:
         'policy_matches':True,'automatic_recomputation':False}}
 
 
+def _pick(value: dict, names: tuple[str, ...]) -> dict:
+    return {name: value[name] for name in names if name in value}
+
+
+def _project_compact_replay(source: dict, artifact_status: dict) -> dict:
+    """화면 재생에 필요한 항목만 추려 페이로드 크기와 브라우저 파싱 비용을 줄인다."""
+    obs_fields = ('id', 'time_s', 'kind', 'landmark_id', 'to_floor', 'floor', 'perceived', 'area', 'polygons')
+    agent_fields = (
+        'agent_id', 'persona', 'mapping', 'pre_movement_s', 'desired_speed_mps', 'spawn', 'segments',
+        'evacuation_time_s', 'exit_id', 'fed', 'incapacitated_at_s', 'gas_exposure_history',
+        'visibility_blocked_history', 'experimental_profile', 'familiarity', 'initial_knowledge',
+        'personal_knowledge', 'observations', 'people_observations', 'classification_pending',
+        'noncompletion_cause',
+    )
+    decision_fields = (
+        'agent_id', 'time_s', 'priority', 'requested_movement', 'raw_model_choice',
+        'executed_target', 'source', 'error', 'execution_source', 'decision_revision',
+        'model_choice', 'final_target',
+    )
+    data = _pick(source, (
+        'schema_version', 'scenario', 'backend', 'backend_notice', 'scenario_hash', 'summary',
+        'replay_duration_s', 'fire', 'agent_policy', 'movement_diagnostics', 'navigation_updates',
+        'input_config_sha256', 'implementation_sha256', 'termination', 'computation', 'noncompletion',
+        'performance',
+    ))
+    data['behavior'] = _pick(source.get('behavior', {}), ('mode', 'model', 'provider', 'fallback_count'))
+    data['agents'] = []
+    for original in source.get('agents', []):
+        agent = _pick(original, agent_fields)
+        agent['initial_knowledge'] = {
+            key: _pick(value, ('to_floor',))
+            for key, value in original.get('initial_knowledge', {}).items()
+        }
+        agent['observations'] = [
+            _pick(row, obs_fields) for row in original.get('observations', [])
+            if row.get('kind') in {'landmark_seen', 'connection_learned', 'local_hazard', 'fire_area_seen'}
+        ]
+        agent['people_observations'] = [
+            {**_pick(row, ('time_s', 'floor')), 'people_count': len(row['people'])}
+            for row in original.get('people_observations', [])
+        ]
+        data['agents'].append(agent)
+    data['decisions'] = [_pick(row, decision_fields) for row in source.get('decisions', [])]
+    if 'hazard_history' in source:
+        data['hazard_history'] = [
+            _pick(row, ('agent_id', 'time_s', 'floor', 'stair_id', 'extinction_per_m', 'fed'))
+            for row in source.get('hazard_history', [])
+        ]
+    data['artifact_status'] = artifact_status
+    return data
+
+
+@app.get('/api/gaehwasan/status')
+def gaehwasan_status() -> dict:
+    """초기 화면 로딩 시 404/409 네트워크 오류 없이 조회 가능한 모드를 반환한다."""
+    artifact = OUTPUT / 'gaehwasan/results.json'
+    if not artifact.exists():
+        return {'mode': 'setup'}
+    try:
+        result = _read_json(artifact)
+        if (_result_config_matches(result)
+                and result.get('implementation_sha256') == _station_signature()
+                and policy_matches(result)):
+            return {'mode': 'current'}
+        activation = _read_json(OUTPUT / 'gaehwasan/private_verification/activation.json')
+        with artifact.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if (isinstance(activation, dict) and isinstance(result, dict)
+                and activation.get('artifact_sha256') == digest
+                and result.get('implementation_sha256')
+                and activation.get('implementation_sha256') == result['implementation_sha256']):
+            return {'mode': 'replay'}
+    except (OSError, ValueError):
+        pass
+    return {'mode': 'outdated'}
+
+
 @app.get('/api/gaehwasan/replay')
-def gaehwasan_saved_replay() -> dict:
+def gaehwasan_saved_replay(request: Request = None, compact: bool = False):
     """활성화 당시 검증한 저장 결과만 읽는다. 현재 계산 조건으로 바꾸지 않는다."""
     artifact = OUTPUT/'gaehwasan/results.json'
     if not artifact.exists():
@@ -201,11 +278,43 @@ def gaehwasan_saved_replay() -> dict:
             or not isinstance(summary,dict) or summary.get('count') != len(agents)):
         raise HTTPException(status_code=422, detail={
             'code':'station_replay_incomplete','message':'저장 결과에 재생할 지도·인원·결과가 없습니다.'})
-    return {**result,'artifact_status':{
+    artifact_status = {
         'mode':'stored_replay','snapshot_verified':True,'artifact_sha256':digest,
         'implementation_matches':result['implementation_sha256'] == _station_signature(),
         'config_matches':_result_config_matches(result),
-        'policy_matches':policy_matches(result),'automatic_recomputation':False}}
+        'policy_matches':policy_matches(result),'automatic_recomputation':False}
+    if not compact:
+        return {**result,'artifact_status':artifact_status}
+    import gzip
+    cache_dir = OUTPUT / 'runtime'
+    gz_path = cache_dir / 'replay_compact.json.gz'
+    meta_path = cache_dir / 'replay_compact.meta.json'
+    accepts_gzip = 'gzip' in (request.headers.get('accept-encoding', '').lower() if request else '')
+    if accepts_gzip and gz_path.is_file() and meta_path.is_file():
+        try:
+            meta = _read_json(meta_path)
+            if meta == artifact_status:
+                return FileResponse(gz_path, media_type='application/json',
+                                    headers={'Content-Encoding':'gzip','Vary':'Accept-Encoding'})
+        except (OSError, ValueError):
+            pass
+    projected = _project_compact_replay(result, artifact_status)
+    if not accepts_gzip:
+        return projected
+    raw_bytes = json.dumps(projected, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    gz_bytes = gzip.compress(raw_bytes, compresslevel=6, mtime=0)
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp_gz = gz_path.with_suffix(f'.{uuid4().hex}.tmp')
+        tmp_gz.write_bytes(gz_bytes)
+        tmp_gz.replace(gz_path)
+        tmp_meta = meta_path.with_suffix(f'.{uuid4().hex}.tmp')
+        tmp_meta.write_text(json.dumps(artifact_status, ensure_ascii=False), encoding='utf-8')
+        tmp_meta.replace(meta_path)
+    except OSError:
+        pass
+    return Response(content=gz_bytes, media_type='application/json',
+                    headers={'Content-Encoding':'gzip','Vary':'Accept-Encoding'})
 
 
 @app.get('/api/gaehwasan/history/{run_id}')
