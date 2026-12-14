@@ -24,7 +24,7 @@ const {chromium}=require('playwright');
     const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[],posts=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/api/gaehwasan',r=>{if(r.request().method()!=='GET')posts.push(r.request().method());return r.fulfill({json:fixture});});
-    await page.goto('http://localhost:8010/',{waitUntil:'domcontentloaded'});
+    await page.goto('http://localhost:8010/?result=ui-fixture',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>typeof state!=='undefined'&&state.hasResults);
     const ids=()=>page.locator('#personaList button:not([hidden])').evaluateAll(ns=>ns.map(n=>+n.dataset.id));
     const popup=page.locator('#agentTraitFilters'),filter=async(name,level)=>{
@@ -80,7 +80,7 @@ const {chromium}=require('playwright');
         const title=document.querySelector('.agent-heading-label').getBoundingClientRect();
         const pop=document.getElementById('agentTraitFilters').getBoundingClientRect();
         return title.right<=icon.left&&icon.right<=sort.left&&Math.abs(icon.top-sort.top)<=1
-          &&icon.width===24&&icon.height===24&&pop.width<=224&&pop.height<=190&&pop.bottom<=icon.top-4;
+          &&icon.width===32&&icon.height===32&&pop.width<=280&&pop.height<=280&&pop.bottom<=icon.top-4;
       }));
       assert(await page.locator('.scene-panel').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
       if(width===1100)await page.screenshot({path:'output/qa/trait_filters/open.png',fullPage:true});

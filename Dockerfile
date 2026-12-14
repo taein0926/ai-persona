@@ -7,7 +7,6 @@ RUN pip install --no-cache-dir .
 COPY configs ./configs
 COPY data/fixtures ./data/fixtures
 COPY vendor/pyFDS-Evac ./vendor/pyFDS-Evac
-COPY index.html app.js styles.css overrides.css ./
 COPY station_viewer.js station_base.css ./
 COPY private_inspector.js ./
 COPY gaehwasan.html gaehwasan.js gaehwasan.css ./

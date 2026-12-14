@@ -20,10 +20,11 @@ from persona_evac.integration.runner import run_experiment
 from persona_evac.schemas import ExperimentResults
 from persona_evac.station_artifacts import station_signature as _station_signature,policy_matches
 from persona_evac.integration.station import StationRequest as StationRequest, simulate_station as simulate_station
+from persona_evac.station_run_jobs import SavedRunRequest,create_run,launch_worker,run_path,find_saved_run
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[3]
-ROOT = PACKAGE_ROOT if (PACKAGE_ROOT / "index.html").exists() else Path.cwd()
+ROOT = PACKAGE_ROOT if (PACKAGE_ROOT / "gaehwasan.html").exists() else Path.cwd()
 OUTPUT = Path(os.environ.get("PERSONA_EVAC_OUTPUT", ROOT / "output"))
 CONFIG = ROOT / "configs/experiments/mvp.json"
 app = FastAPI(title="Persona Evacuation MVP", version="0.1.0")
@@ -31,6 +32,7 @@ app.add_middleware(GZipMiddleware,minimum_size=1024,compresslevel=3)
 STATION_LOCK = threading.Lock()
 _JSON_LOCK = threading.RLock()
 _JSON_FILES = OrderedDict()
+SAVED_JOBS = {}
 
 
 def _file_version(path):
@@ -88,6 +90,24 @@ def _station_source_path() -> Path:
     return path
 
 
+def _station_input_paths(agent_count):
+    from persona_evac.persona.population_inputs import population_input_paths
+    try:
+        return population_input_paths(_station_source_path(), ROOT/'configs/scenarios/gaehwasan.json', agent_count)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _result_config_matches(result):
+    count = result.get('summary', {}).get('count', len(result.get('agents', [])))
+    try:
+        config = (_station_input_paths(count)[1] if count > 100
+                  else ROOT/'configs/scenarios/gaehwasan.json')
+        return result.get('input_config_sha256') == hashlib.sha256(config.read_bytes()).hexdigest()
+    except (OSError, HTTPException):
+        return False
+
+
 @app.get("/api/results")
 def results() -> dict[str, object]:
     path = _results_path()
@@ -138,8 +158,7 @@ def gaehwasan_results() -> dict:
         raise HTTPException(status_code=404,detail={
             'code':'station_result_missing','message':'새 지도 기준 대피 계산 결과가 없습니다.'})
     result = _read_json(artifact)
-    config_bytes = (ROOT/'configs/scenarios/gaehwasan.json').read_bytes()
-    if (result.get('input_config_sha256') != hashlib.sha256(config_bytes).hexdigest()
+    if (not _result_config_matches(result)
             or result.get('implementation_sha256') != _station_signature()
             or not policy_matches(result)):
         raise HTTPException(status_code=409,detail={
@@ -182,11 +201,10 @@ def gaehwasan_saved_replay() -> dict:
             or not isinstance(summary,dict) or summary.get('count') != len(agents)):
         raise HTTPException(status_code=422, detail={
             'code':'station_replay_incomplete','message':'저장 결과에 재생할 지도·인원·결과가 없습니다.'})
-    config = ROOT/'configs/scenarios/gaehwasan.json'
     return {**result,'artifact_status':{
         'mode':'stored_replay','snapshot_verified':True,'artifact_sha256':digest,
         'implementation_matches':result['implementation_sha256'] == _station_signature(),
-        'config_matches':result.get('input_config_sha256') == hashlib.sha256(config.read_bytes()).hexdigest(),
+        'config_matches':_result_config_matches(result),
         'policy_matches':policy_matches(result),'automatic_recomputation':False}}
 
 
@@ -196,8 +214,27 @@ def gaehwasan_history(run_id: str) -> dict:
     if not re.fullmatch(r'[0-9]{8}T[0-9]{6}',run_id):
         raise HTTPException(status_code=404,detail='저장 실행을 찾을 수 없습니다.')
     directory=OUTPUT/'simulation_runs'/run_id;artifact=directory/'results.json';report_path=directory/'report.json'
+    if (directory/'job.json').is_file() and not (directory/'local_replay/manifest.json').is_file():
+        raise HTTPException(status_code=409,detail='계산 또는 재생 자료 생성 중입니다. 진행 화면에서 완료를 기다려 주세요.')
     if not artifact.is_file() or not report_path.is_file():
         raise HTTPException(status_code=404,detail='완료된 저장 결과가 없습니다.')
+    if (directory/'local_replay').exists():
+        from scripts.build_saved_run_replay import validate_bundle,small_json
+        try:
+            compressed = validate_bundle(directory)
+            headers={'Content-Encoding':'gzip','Vary':'Accept-Encoding'}
+            audit_path=directory/'stair_fire_audit.json'
+            if audit_path.is_file():
+                audit=small_json(audit_path);completed=small_json(report_path)
+                manifest=small_json(directory/'local_replay/manifest.json')
+                if (audit.get('passed') is False and audit.get('artifact_sha256')
+                        ==completed.get('result_sha256')==manifest.get('source_result_sha256')):
+                    headers['X-Simulation-Audit']='review'
+                    if '시설 입구 장기 정체' in audit.get('checks_requiring_review',[]):
+                        headers['X-Simulation-Audit-Reason']='movement_stall'
+        except (OSError,ValueError,TypeError,KeyError,EOFError) as exc:
+            raise HTTPException(status_code=409,detail='저장 재생 자료 검증 실패: '+str(exc)) from exc
+        return FileResponse(compressed,media_type='application/json',headers=headers)
     version=_file_version(artifact)
     result=_read_json(artifact);report=_read_json(report_path)
     with artifact.open('rb') as stream:digest=hashlib.file_digest(stream,'sha256').hexdigest()
@@ -205,11 +242,10 @@ def gaehwasan_history(run_id: str) -> dict:
         raise HTTPException(status_code=503,detail='저장 결과가 갱신 중입니다.')
     if digest!=report.get('result_sha256') or result.get('summary')!=report.get('summary'):
         raise HTTPException(status_code=409,detail='저장 결과와 완료 기록이 일치하지 않습니다.')
-    config=ROOT/'configs/scenarios/gaehwasan.json'
     return {**result,'artifact_status':{
         'mode':'stored_replay','snapshot_verified':True,'artifact_sha256':digest,'history_run_id':run_id,
         'implementation_matches':result.get('implementation_sha256')==_station_signature(),
-        'config_matches':config.exists() and result.get('input_config_sha256')==hashlib.sha256(config.read_bytes()).hexdigest(),
+        'config_matches':_result_config_matches(result),
         'policy_matches':policy_matches(result),'automatic_recomputation':False}}
 
 
@@ -226,14 +262,14 @@ def gaehwasan_activation() -> dict:
 
 
 @app.get('/api/gaehwasan/setup')
-def gaehwasan_setup(agent_count: Annotated[int,Query(ge=10,le=100)] = 100) -> dict:
+def gaehwasan_setup(agent_count: Annotated[int,Query(ge=10,le=200)] = 100) -> dict:
     """Return real simulation inputs, without constructing a result or advancing time."""
     from persona_evac.integration.station import initialize_station
     from persona_evac.integration.station_layout import attach_display_geometry
     from persona_evac.integration.fds_environment import geometry_hash,sha
 
-    config = _read_json(ROOT/'configs/scenarios/gaehwasan.json')
-    source_path = _station_source_path()
+    source_path, config_path = _station_input_paths(agent_count)
+    config = _read_json(config_path)
     source = _read_json(source_path)
     setup = initialize_station(source,config,StationRequest(agent_count=agent_count),preview_only=True)
     _attach_prepared_profiles(setup,source,source_path)
@@ -257,7 +293,7 @@ def _attach_prepared_profiles(setup,source,source_path):
     from persona_evac.llm.ollama import DEFAULT_MODEL
     from persona_evac.persona.full_profile import CONFIG,ProfileFormatError,validate_full_profile
 
-    path=OUTPUT/'gaehwasan/profile_preparations/full_persona'/CONFIG['version']/'profiles.json'
+    path=source_path.parent/'profile_preparations/full_persona'/CONFIG['version']/'profiles.json'
     try:
         prepared=_read_json(path)
         if (prepared.get('classification_method')!='full_persona'
@@ -291,8 +327,8 @@ def gaehwasan_run(request: StationRequest) -> dict:
     if not STATION_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="다른 대피 계산이 진행 중입니다.")
     try:
-        config_path = ROOT / "configs/scenarios/gaehwasan.json"
-        source_text = _station_source_path().read_bytes()
+        source_path, config_path = _station_input_paths(request.agent_count)
+        source_text = source_path.read_bytes()
         config = json.loads(config_path.read_text(encoding="utf-8"))
         if config.get('simulation_enabled') is False:
             raise HTTPException(status_code=409,detail='시뮬레이션 계산은 보류 중입니다. 명시적으로 계산을 재개한 뒤 실행할 수 있습니다.')
@@ -316,14 +352,49 @@ def gaehwasan_run(request: StationRequest) -> dict:
         STATION_LOCK.release()
 
 
-@app.get("/t-junction")
-def original_view() -> FileResponse:
-    return FileResponse(ROOT / "index.html")
+@app.post('/api/gaehwasan/runs',status_code=202)
+def start_saved_station_run(request:SavedRunRequest):
+    existing=find_saved_run(OUTPUT,request)
+    if existing is not None:
+        return {'run_id':existing.name,'state':'completed','reused':True,
+                'replay_url':f'/api/gaehwasan/history/{existing.name}','result_url':f'/?result={existing.name}'}
+    if STATION_LOCK.locked():raise HTTPException(status_code=409,detail='다른 대피 계산이 진행 중입니다.')
+    try:
+        run=create_run(ROOT,OUTPUT,request)
+        try:SAVED_JOBS[run.name]=launch_worker(run)
+        except Exception as exc:
+            from persona_evac.station_run_jobs import write,stamp
+            write(run/'progress.json',{'state':'failed','status':'실행 시작 실패','run_id':run.name,'error':str(exc),'finished_at':stamp()})
+            raise
+        return {'run_id':run.name,'state':'queued','status_url':f'/api/gaehwasan/runs/{run.name}',
+                'result_url':f'/?result={run.name}'}
+    except (ValueError,OSError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.get('/api/gaehwasan/runs/{run_id}')
+def saved_station_run_status(run_id:str):
+    try:run=run_path(OUTPUT,run_id)
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc)) from exc
+    if not (run/'job.json').is_file() or not (run/'progress.json').is_file():
+        raise HTTPException(status_code=404,detail='해당 계산 실행을 찾을 수 없습니다.')
+    progress=deepcopy(_read_json(run/'progress.json'))
+    process=SAVED_JOBS.get(run_id)
+    if process is not None and process.poll() is not None and progress.get('state') not in ('completed','failed'):
+        progress.update(state='failed',status='계산 프로세스 중단',error=f'종료 코드 {process.returncode}. 실행 폴더의 worker.log를 확인해 주세요.')
+    elif process is None and progress.get('worker_pid') and progress.get('state') not in ('completed','failed'):
+        try:
+            pid=progress['worker_pid'];os.kill(pid,0)
+            command=Path(f'/proc/{pid}/cmdline')
+            if command.exists() and str(run).encode() not in command.read_bytes():raise ProcessLookupError()
+        except (OSError,TypeError):
+            progress.update(state='failed',status='계산 프로세스 중단',error='계산 프로세스가 종료됐습니다. 실행 폴더의 worker.log를 확인해 주세요.')
+    return progress
 
 
 @app.get("/{asset_name}")
 def asset(asset_name: str) -> FileResponse:
-    if asset_name not in {"app.js", "styles.css", "overrides.css", "station_viewer.js", "private_inspector.js", "station_base.css", "gaehwasan.js", "gaehwasan.css", "gaehwasan3d.js"}:
+    if asset_name not in {"station_viewer.js", "private_inspector.js", "station_base.css", "gaehwasan.js", "gaehwasan.css", "gaehwasan3d.js"}:
         raise HTTPException(status_code=404)
     return FileResponse(ROOT / asset_name)
 

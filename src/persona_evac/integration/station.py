@@ -34,7 +34,7 @@ class StationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stairs: list[StairSettings | StairGeometry] = Field(default_factory=list, max_length=16)
     behavior_mode: Literal["off", "gemma"] = "off"
-    agent_count: int = Field(default=10, ge=10, le=100, strict=True)
+    agent_count: int = Field(default=10, ge=10, le=200, strict=True)
     fire_mode: Literal["off", "fds"] = "off"
     experiment_seed: int = Field(default=20261027, ge=0, le=2147483647, strict=True)
     profile_method: Literal['keyword_candidates', 'full_persona'] | None = None
@@ -194,7 +194,9 @@ def run_station(
     profile_method=None,
 ) -> Path:
     from persona_evac.station_artifacts import station_signature
+    from persona_evac.persona.population_inputs import population_input_paths
 
+    source_path, config_path = population_input_paths(source_path, config_path, agent_count)
     signature = station_signature()
     source_sha256 = hashlib.sha256(source_path.read_bytes()).hexdigest()
     config_sha256 = hashlib.sha256(config_path.read_bytes()).hexdigest()

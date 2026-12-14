@@ -1,12 +1,31 @@
-# 실행·재생·분석 도구
+# 현재 도구
 
-최종 결과와 복원은 [보존 안내](../docs/final-result.md), 기존 비교 실험은 [분석 안내](../docs/analysis/README.md)를 따릅니다.
+앱 소스는 `src`, 화면은 프로젝트 루트의 HTML·JavaScript·CSS, 회귀 검사는 `tests`에 있습니다.
 
-- `runtime_data.py`: 분할 실행 데이터 묶음의 검증·복원·생성. 최종 결과 해시가 다르면 중단합니다.
-- `build_pages.py`, `check_pages_security.py`: 저장 결과만 내보내고 공개 파일과 비밀정보를 검사합니다.
-- `build_gaehwasan.py`, `measure_station_layout.py`, `prepare_station_connections.py`, `prepare_private_profiles.py`: 기존 지도·입력 준비 도구입니다.
-- `prepare_gas_fds.py`, `finish_gas_fds.py`, `activate_gas_fds.ps1`, `verify_fds_station.py`: 가스 FDS 처리 도구입니다. 새 계산은 별도로 명시할 때만 수행합니다.
-- `extract_decision_scenes.py`, `compare_decision_traits.py`, `render_trait_comparison.py`: 고정 장면 추출·성향별 판단 비교·HTML 보고서 생성입니다.
-- `verify_*.cjs`: 화면 기능별 검증입니다. Python 회귀 검사는 `tests`에 있습니다.
+- **실행 데이터 묶음**: `runtime_data.py`의 `pack`·`install`·`verify`. 현재 결과와 원본 해시를 검사합니다.
+- **시뮬레이션 실행·재생**: `run_station_simulation.py`로 개화산역 대피 계산을 실행하고, `build_saved_run_replay.py`로 저장 실행용 압축 재생 자료를 생성·검증합니다.
+- **지도·초기 입력**: `build_gaehwasan.py`, `prepare_station_connections.py`, `prepare_private_profiles.py`.
+- **50·100·200명 사전 입력**: `prepare_population_200.py`는 기존 100명 원본·초기값·배치·성향을 유지하고 NVIDIA Nemotron 원본 100명을 추가해 200명 입력을 준비·검증합니다(`--verify-only` 지원).
+- **계단 앞 화재 FDS**: `stair_fire_fds.py`의 `prepare`·`finish`. `configs/scenarios/gaehwasan_stair_fire.json`을 기존 지도에 조합해 새 폴더에서 계산하며 활성 결과는 교체하지 않습니다.
+- **결과 감사·검증**: `audit_private_result.py`, `inspect_private_result.py`, `audit_movement_recurrence.py`, `audit_native_stair_entries.py`, `audit_portal_boundaries.py`, `verify_fds_station.py`, `verify_movement_stalls.py`, `verify_connector_approaches.py`, `check_result_retention.cjs`.
+- **성향 비교 장면 추출·비교**: `extract_decision_scenes.py`, `compare_decision_traits.py`.
+- **화면 Playwright 검증**: `verify_private_ui.cjs`, `verify_trait_filters.cjs`, `verify_station_ready.cjs`, `verify_saved_replay.cjs`, `verify_history_panel.cjs`, `verify_run_replay.cjs`.
+- **정적 Pages 배포·보안 검사**: `build_pages.py`, `check_pages_security.py`, `final_result.py`. GitHub Actions에서 `runtime/` 묶음을 검증해 공개 파일을 생성합니다.
 
-가스 도입 전 FDS 처리·과거 변경 전 코드·삭제된 중간 산출물에 의존하는 도구 14개와 이전 조사 자료 3개를 공개본에서 정리했습니다. 보존 원본 실행과 그 안의 입력·소스·검증 근거는 유지합니다.
+## 시설 입구 장기 정체 검사
+
+```powershell
+python scripts/verify_connector_approaches.py <결과.json> --output <새 보고서.json>
+```
+
+모든 시설 진입점 0.75m 이내에서 30초 이상 위치 변화가 0.25m 이내인 보행·진입 대기를 기록하고, 종료까지 남아 있으면 종료 코드 1을 반환합니다. 원본 결과나 기존 보고서를 덮어쓰지 않습니다.
+
+## 성향 비교 장면 추출·비교
+
+`extract_decision_scenes.py`는 저장된 판단에서 성향별 후보·대조 장면을 추출하며 추론이나 대피 계산을 실행하지 않습니다.
+
+```powershell
+docker compose exec -T app python scripts/extract_decision_scenes.py --input output/gaehwasan/results.json
+```
+
+`compare_decision_traits.py`는 추출된 `samples.json`의 `selected_for` 성향을 한 번에 하나씩 낮음·보통·높음으로 변경해 새 LLM 판단을 비교합니다(명시적 실행 시에만 추론 요청).

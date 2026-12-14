@@ -38,9 +38,3 @@ def test_mvp_experiment_has_three_paired_variants(tmp_path: Path, monkeypatch) -
     assert all(agent.scenario_context.familiarity == "discovery" for agent in result.variants["C"])
     assert all(agent.mapping is not None for agent in result.variants["C"])
     assert all(not hasattr(agent.mapping, "social_mode") for agent in result.variants["C"])
-
-
-def test_frontend_contains_no_random_data_generation() -> None:
-    source = Path("app.js").read_text(encoding="utf-8")
-    assert "Math.random" not in source
-    assert "/api/results" in source

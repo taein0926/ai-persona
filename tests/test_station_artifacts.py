@@ -29,4 +29,9 @@ def test_knowledge_implementation_and_trait_distribution_invalidate_signature(tm
     policy=tmp_path/'configs/agents/private_agent_policy.json';value=json.loads(policy.read_text(encoding='utf-8'))
     value['fallback_distribution']={'low':.1,'normal':.65,'high':.25}
     policy.write_text(json.dumps(value,ensure_ascii=False),encoding='utf-8')
-    assert artifacts.station_signature()!=second
+    third=artifacts.station_signature();assert third!=second
+    fire_policy=tmp_path/'configs/scenarios/gaehwasan_stair_fire.json'
+    definition=json.loads(fire_policy.read_text(encoding='utf-8'))
+    definition.setdefault('navigation_overrides',{})['emergency_stair_egress']=False
+    fire_policy.write_text(json.dumps(definition,ensure_ascii=False),encoding='utf-8')
+    assert artifacts.station_signature()!=third

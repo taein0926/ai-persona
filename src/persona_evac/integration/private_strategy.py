@@ -1,5 +1,16 @@
 """Selection arithmetic over private, explicitly sourced alternatives only."""
+import math
 from persona_evac.agent_policy import POLICY, PROFILE_CLASSIFICATION
+
+
+def eligible_experience_ids(observation):
+    """현재 선택지에 해당하는 실제 막힘 기록만 경험 전략의 근거로 허용한다."""
+    targets = {option['id'] for option in observation['options']}
+    return {m['id'] for m in observation['memory']
+            if m.get('result') == 'still_blocked' and m.get('stair_id') in targets
+            and any(isinstance(m.get(key), (int, float)) and not isinstance(m.get(key), bool)
+                    and math.isfinite(m[key]) and m[key] > 0
+                    for key in ('waited_s', 'stalled_s'))}
 
 
 def observed_flow_strength(observation,option):
@@ -40,7 +51,9 @@ def resolve_private(observation,choice):
                        and m['stair_id']==option['id'] and m['result']=='still_blocked')
         frontier=option['kind']=='frontier'
         unknown_smoke_cost=risk*unknown_smoke_reference if frontier else 0
-        unknown_heat_cost=risk*unknown_heat_reference if frontier else 0
+        # 보이는 시설도 먼 곳의 열은 미관측일 수 있다. 이를 0점(서늘함)으로
+        # 취급하면 가까워질 때마다 다른 먼 개찰구로 도망가는 선택이 반복된다.
+        unknown_heat_cost=risk*unknown_heat_reference if frontier or h.get('heat') in {None,'unknown'} else 0
         novelty=explore*option.get('novelty',0) if frontier else 0
         revisit=option.get('visited',0)*12 if frontier else 0
         bearing_bonus=max(-18,min(18,option.get('remembered_bearing_progress_m',0))) if frontier else 0
@@ -69,4 +82,9 @@ def resolve_private(observation,choice):
     current=observation['current_target']
     if choice['movement'] in {'wait','overtake'} and any(r['target_id']==current for r in rows):target=current
     else:target=min(rows,key=lambda r:(r['score'],r['target_id']!=current,r['target_id']))['target_id']
+    from persona_evac.integration.navigation_progress import gate_choice
+    stable=gate_choice(observation,rows,target)
+    if stable!=target:
+        for row in rows:row['route_commitment_held']=row['target_id']==stable
+    target=stable
     return target,rows

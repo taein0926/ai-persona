@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "instruction_date": "2026-11-25",
+  "instruction": "사용자가 최종 결과로 지정한 20261103T120134를 영구 보존한다. 사용자의 정리 요청에 따라 20261106T163417의 보존을 해제했다. 새 계산이 완료되어도 기존 결과를 자동 삭제하지 않는다.",
+  "protected_runs": [
+    {
+      "run_id": "20261103T120134",
+      "path": "output/simulation_runs/20261103T120134",
+      "result_sha256": "a74dcac1bbf341bda11fd32fc1d601a06ff134c3b57e364740bef0703a4f40ff",
+      "retention": "permanent"
+    }
+  ],
+  "released_runs": [
+    {
+      "run_id": "20261103T094404",
+      "released_on": "2026-11-09",
+      "reason": "사용자가 보존 지정과 원본 누락에 따른 정리 중단 지시를 해제했다. 원본 복구를 뜻하지 않는다."
+    },
+    {
+      "run_id": "20261106T163417",
+      "released_on": "2026-11-25",
+      "reason": "사용자가 20261103T120134를 최종 결과로 지정하고 다른 실행 결과의 정리를 명시적으로 요청했다."
+    }
+  ],
+  "replacement_policy": {
+    "permanent_run_id": "20261103T120134",
+    "replaceable_run_id": null,
+    "trigger": "사용자가 기존 보호 대상의 교체를 별도로 승인한 경우",
+    "requirements": "현재 교체 대상으로 지정된 실행은 없다.",
+    "automatic_deletion": false
+  },
+  "protected_recovery_evidence": "output/maintenance/result_recovery_20261104",
+  "missing_result_action": "현재 protected_runs의 누락·해시 불일치 시 정리를 중단한다. 보호 해제된 실행의 누락은 정리를 막지 않는다.",
+  "release_requirement": "영구 보존 실행은 해당 실행을 구체적으로 지목한 보존 해제가 필요하다."
+}

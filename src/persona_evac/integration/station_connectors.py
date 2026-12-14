@@ -5,6 +5,7 @@ domain. Its native positions are mapped onto the surveyed display path in XYZ.
 Gate channels have independent capacity-one ownership, retained during spillback.
 """
 from copy import deepcopy
+from functools import lru_cache
 import math
 
 from shapely.geometry import LineString,Point,Polygon,box
@@ -12,6 +13,18 @@ from shapely.ops import unary_union
 
 from persona_evac.integration.station_geometry import floor_geometry
 from persona_evac.integration.station_layout import view_geometry,stair_path
+
+# 계단 전면의 0.4m 평지 연장과 한 몸 폭을 모두 벗어날 때까지 접촉을 연결한다.
+ENTRY_TRANSITION_M=.85
+# 반경 15cm 경유점의 가장 이른 완료 위치도 전환 구간 끝(0.85m) 뒤에 둔다.
+ENTRY_STRAIGHT_M=ENTRY_TRANSITION_M+.15
+# 엔진의 엄격한 반경 초과 검사에 사용하는 수치 여유. 몸 반경은 변경하지 않는다.
+ENTRY_GEOMETRY_EPS_M=1e-6
+BENT_SEPARATION_M=1e-4
+
+
+def entry_transition_distance(connector):
+    return .7 if connector.get('kind')=='fare_gate' else ENTRY_TRANSITION_M
 
 
 def path_length(path):
@@ -40,7 +53,11 @@ class PreparedPath:
         vertex_normals.append(normals[-1])
         self.vertex_normals=tuple(vertex_normals)
 
-    def position(self,distance,lateral=0):
+    def position(self,distance,lateral=0,*,extend_entry=False):
+        if extend_entry and distance<0:
+            a,b=self.path[:2];length=self.lengths[0]
+            return [a[k]+distance*(b[k]-a[k])/length+lateral*(self.vertex_normals[0][k] if k<2 else 0)
+                    for k in range(3)]
         distance=max(0,min(distance,self.length))
         for index,(a,b) in enumerate(zip(self.path,self.path[1:])):
             length=self.lengths[index]
@@ -80,7 +97,7 @@ class BentPath:
         b=[end[k]+.6*(end[k]-previous[k])/last for k in (0,1)]
         # 높이가 다른 평행 계단을 2D에 놓을 때 경계가 붙어 지름길이
         # 생기지 않도록 0.1mm 수치 여유를 둔다. 실측 폭 변경이 아니다.
-        return LineString([a,*[p[:2] for p in self.path],b]).buffer(width/2-1e-4,cap_style=2,join_style=2)
+        return LineString([a,*[p[:2] for p in self.path],b]).buffer(width/2-BENT_SEPARATION_M,cap_style=2,join_style=2)
 
 
 def has_horizontal_turn(path):
@@ -89,6 +106,34 @@ def has_horizontal_turn(path):
         dx,dy=b[0]-a[0],b[1]-a[1];length=math.hypot(dx,dy)
         if length:directions.append((dx/length,dy/length))
     return any(sum(x*y for x,y in zip(a,b))<1-1e-8 for a,b in zip(directions,directions[1:]))
+
+
+@lru_cache(maxsize=256)
+def _native_branch_domain(path,width):
+    """진입 판정과 실제 엔진이 같은 경계를 사용한다. 경계는 경로별로 재사용한다."""
+    bent=has_horizontal_turn(path)
+    geometry=BentPath(path).geometry(width) if bent else box(-.6,-width/2,path_length(path)+.6,width/2)
+    return geometry,geometry.boundary,bent
+
+
+def native_entry_coordinate(connector,lane,position=None,radius=.22):
+    spec=connector['native_lane_specs'][lane];path=connector['native_paths'][spec['branch']]
+    geometry,boundary,bent=_native_branch_domain(tuple(tuple(p) for p in path),connector['native_branch_width_m'])
+    if position is None:
+        entry=tuple(spec['entry'][:2]) if bent else (0.,spec['offset'])
+    else:
+        if connector.get('kind') not in {'stairs','fare_gate'}:raise ValueError('연속 진입은 계단과 개찰구에만 적용합니다.')
+        a,b=path[:2];dx,dy=b[0]-a[0],b[1]-a[1];flat=math.hypot(dx,dy)
+        u=((position[0]-a[0])*dx+(position[1]-a[1])*dy)/flat
+        lateral=(-(position[0]-a[0])*dy+(position[1]-a[1])*dx)/flat
+        lower=-.35 if connector.get('kind')=='fare_gate' else -.15
+        if not lower-1e-9<=u<=.15+1e-9 or abs(lateral)>connector['native_branch_width_m']/2-radius:
+            raise ValueError('현재 위치가 계단 진입 폭을 벗어났습니다.')
+        entry=tuple(position[:2]) if bent else (u*math.dist(a,b)/flat,lateral)
+    point=Point(entry)
+    if not geometry.contains(point) or boundary.distance(point)<=radius+ENTRY_GEOMETRY_EPS_M:
+        raise ValueError('계단 엔진 경계에서 몸 반경만큼 떨어진 뒤 진입해야 합니다.')
+    return entry
 
 
 def compile_network(config):
@@ -105,8 +150,15 @@ def compile_network(config):
         solid_walls=unary_union([Polygon(w['polygon']) for w in floor.get('walls',[])])
         ramps=[]
         for s in connectors:
-            if s.get('kind')!='stairs' or nodes[s['from_node']]['floor']!=spec['floor']:continue
-            flights=[f for f in s.get('flights',[]) if f.get('role')=='lower']
+            if s.get('kind')!='stairs':continue
+            if nodes[s['from_node']]['floor']==spec['floor']:
+                role='lower'
+            elif nodes[s['to_node']]['floor']==spec['floor']:
+                role='upper'
+            else:continue
+            # 상부 경사면도 층의 평면 보행 공간이 아니다. 이를 남겨 두면
+            # 층의 사람이 올라오는 사람의 경로 위를 가로질러 걸을 수 있다.
+            flights=[f for f in s.get('flights',[]) if f.get('role')==role]
             if not flights:flights=[{'path_xyz':stair_path(config,s),'width_m':s['width_m']}]
             ramps.extend(LineString([p[:2] for p in f['path_xyz']]).buffer(f['width_m']/2,cap_style=2,join_style=2) for f in flights)
         geometry[spec['id']]=floor_geometry(floor,spec.get('region')).intersection(slab).difference(unary_union([solid_walls,*ramps]))
@@ -140,14 +192,14 @@ def compile_network(config):
     for s in connectors:
         paths=s.get('branch_paths_xyz') or [stair_path(config,s)]
         if s.get('kind')=='stairs':
-            # Transfer whole bodies onto the floor apron, not with their
-            # centers only 15 cm from the upper shaft opening.
+            # 상부 인계점은 몸 반경 22cm와 여유 3cm만큼 층 안쪽에 둔다.
+            # 너무 멀리 두면 도착점 예약 몸체와 경사면 끝 사이에 빈틈이 생긴다.
             extended=[]
             for path in paths:
                 path=deepcopy(path);a,b=path[:2];c,d=path[-2:]
                 first=math.hypot(b[0]-a[0],b[1]-a[1]);last=math.hypot(d[0]-c[0],d[1]-c[1])
                 extended.append([[a[0]-.4*(b[0]-a[0])/first,a[1]-.4*(b[1]-a[1])/first,a[2]],
-                                 *path,[d[0]+.4*(d[0]-c[0])/last,d[1]+.4*(d[1]-c[1])/last,d[2]]])
+                                 *path,[d[0]+.25*(d[0]-c[0])/last,d[1]+.25*(d[1]-c[1])/last,d[2]]])
             paths=extended
         width=s['width_m']/len(paths)
         branch_lanes=max(1,int(width/.60)) if s['kind']!='fare_gate' else 1
@@ -189,11 +241,14 @@ class NativePassage:
     def __init__(self,connector,simulation_factory,parameter_factory,radius=.22):
         self.connector=connector;self.parameters=parameter_factory;self.radius=radius
         self.branches=[];self.occupants={};self.incapacitated=set()
+        self.entry_models={}
+        self.landing_released=set()
         for path in connector['native_paths']:
             prepared=PreparedPath(path)
             length=prepared.length;width=connector['native_branch_width_m']
             bent=BentPath(path) if has_horizontal_turn(path) else None
-            sim=simulation_factory(bent.geometry(width) if bent else box(-.6,-width/2,length+.6,width/2))
+            geometry,_,_=_native_branch_domain(tuple(tuple(p) for p in path),width)
+            sim=simulation_factory(geometry)
             self.branches.append({'sim':sim,'path':path,'prepared_path':prepared,'length':length,'stages':{},'bent_path':bent})
         # Register all exit targets without creating passengers or advancing time.
         import jupedsim as jps
@@ -201,7 +256,8 @@ class NativePassage:
             branch=self.branches[spec['branch']]
             final_xy=spec['destination'][:2] if branch.get('bent_path') else (branch['length'],spec['offset'])
             final=branch['sim'].add_waypoint_stage(final_xy,.07)
-            hold_xy=branch['prepared_path'].position(max(.25,branch['length']-1.),spec['offset'])[:2] if branch.get('bent_path') else (max(.25,branch['length']-1.),spec['offset'])
+            hold_distance=max(.25,branch['length']-(.08 if connector.get('kind')=='fare_gate' else 1.))
+            hold_xy=branch['prepared_path'].position(hold_distance,spec['offset'])[:2] if branch.get('bent_path') else (hold_distance,spec['offset'])
             hold=branch['sim'].add_waypoint_stage(hold_xy,.07)
             turns=[]
             if branch.get('bent_path'):
@@ -222,27 +278,64 @@ class NativePassage:
                 return branch['sim'].add_journey(journey)
             final_journey=journey_to(final);hold_journey=journey_to(hold)
             branch['stages'][lane]=(hold_journey,turns[0] if turns else hold)
+            branch.setdefault('entry_tail_stages',{})[lane]=[*turns,hold]
             branch.setdefault('turn_stages',{})[lane]=set(turns)
             branch.setdefault('final_stages',{})[lane]=(final_journey,final)
 
-    def can_enter(self,lane):
+    def entry_coordinate(self,lane,position=None):
+        return native_entry_coordinate(self.connector,lane,position,self.radius)
+
+    def can_enter(self,lane,position=None):
         if len(self.occupants)>=self.connector['capacity']:return False
         spec=self.connector['native_lane_specs'][lane];branch=self.branches[spec['branch']]
-        entry=spec['entry'][:2] if branch.get('bent_path') else (0,spec['offset'])
-        return all(math.dist(entry,a.position)>=2*self.radius+.08 for a in branch['sim'].agents())
+        try:entry=self.entry_coordinate(lane,position)
+        except ValueError:return False
+        gap=2*self.radius+(.001 if position is not None else .08)
+        if position is not None:
+            if branch.get('bent_path'):
+                a,b=branch['path'][:2];dx,dy=b[0]-a[0],b[1]-a[1];flat=math.hypot(dx,dy)
+                lateral=(-(position[0]-a[0])*dy+(position[1]-a[1])*dx)/flat
+                end=tuple(branch['prepared_path'].position(ENTRY_TRANSITION_M,lateral)[:2])
+            else:end=(entry[0]+ENTRY_TRANSITION_M,entry[1])
+            corridor=LineString([entry,end])
+            if any(corridor.distance(Point(a.position))<gap for a in branch['sim'].agents()):return False
+        return all(math.dist(entry,a.position)>=gap for a in branch['sim'].agents())
 
-    def enter(self,agent_id,lane,speed):
-        if agent_id in self.occupants or not self.can_enter(lane):return False
+    def enter(self,agent_id,lane,speed,position=None):
+        if agent_id in self.occupants or not self.can_enter(lane,position):return False
         spec=self.connector['native_lane_specs'][lane];branch=self.branches[spec['branch']]
         journey,stage=branch['stages'][lane]
-        entry=spec['entry'][:2] if branch.get('bent_path') else (0,spec['offset'])
+        entry=self.entry_coordinate(lane,position)
+        if position is not None:
+            # 평지와 접하는 첫 구간에서는 현재의 측면 위치를 유지한다.
+            # 지정 레인의 중앙으로 즉시 조향하면 옆의 평지 몸체 쪽으로 기운다.
+            if branch.get('bent_path'):
+                a,b=branch['path'][:2];dx,dy=b[0]-a[0],b[1]-a[1];flat=math.hypot(dx,dy)
+                lateral=(-(position[0]-a[0])*dy+(position[1]-a[1])*dx)/flat
+                apron=branch['prepared_path'].position(ENTRY_STRAIGHT_M,lateral)[:2]
+            else:apron=((.8 if self.connector.get('kind')=='fare_gate' else ENTRY_STRAIGHT_M),entry[1])
+            import jupedsim as jps
+            first=branch['sim'].add_waypoint_stage(apron,.15)
+            stages=[first,*branch['entry_tail_stages'][lane]]
+            route=jps.JourneyDescription(stages)
+            for a,b in zip(stages,stages[1:]):route.set_transition_for_stage(a,jps.Transition.create_fixed_transition(b))
+            journey=branch['sim'].add_journey(route);stage=first
         jid=branch['sim'].add_agent(self.parameters(entry,journey,stage,speed))
         self.occupants[agent_id]=(lane,jid)
+        if position is not None:
+            model=branch['sim'].agent(jid).model
+            self.entry_models[agent_id]=(model.strength_neighbor_repulsion,model.wall_buffer_distance,model.reaction_time)
+            model.strength_neighbor_repulsion=0.;model.wall_buffer_distance=0.;model.reaction_time=.05
         return True
 
     def release_landing(self,agent_id):
         """Allow the final metre only after the receiving floor is reserved."""
         if agent_id in self.incapacitated:return
+        if self.connector.get('kind')=='fare_gate' and agent_id in self.entry_models:
+            lane,_=self.occupants[agent_id]
+            branch=self.branches[self.connector['native_lane_specs'][lane]['branch']]
+            if self.sample(agent_id)[0]*branch['length']<entry_transition_distance(self.connector):return
+        self.landing_released.add(agent_id)
         lane,jid=self.occupants[agent_id];spec=self.connector['native_lane_specs'][lane]
         branch=self.branches[spec['branch']];journey,stage=branch['final_stages'][lane]
         current=branch['sim'].agent(jid).stage_id
@@ -262,7 +355,7 @@ class NativePassage:
             return progress,lateral,xyz
         s,lateral=branch['sim'].agent(jid).position
         progress=max(0,min(1,s/branch['length']))
-        xyz=branch['prepared_path'].position(progress*branch['length'],lateral)
+        xyz=branch['prepared_path'].position(s,lateral,extend_entry=True)
         return progress,lateral,xyz
 
     def engine_position(self,agent_id):
@@ -281,7 +374,9 @@ class NativePassage:
         return math.hypot((1-progress)*length,lateral-spec['offset'])<=.09
 
     def release(self,agent_id):
+        self.landing_released.discard(agent_id)
         self.incapacitated.discard(agent_id)
+        self.entry_models.pop(agent_id,None)
         lane,jid=self.occupants.pop(agent_id)
         branch=self.branches[self.connector['native_lane_specs'][lane]['branch']]
         branch['sim'].mark_agent_for_removal(jid)
@@ -293,6 +388,12 @@ class NativePassage:
         branch['sim'].agent(jid).model.desired_speed=0.
 
     def advance(self,speed_factor=1):
+        for aid,values in list(self.entry_models.items()):
+            lane,jid=self.occupants[aid];branch=self.branches[self.connector['native_lane_specs'][lane]['branch']]
+            if self.sample(aid)[0]*branch['length']>=entry_transition_distance(self.connector):
+                model=branch['sim'].agent(jid).model
+                model.strength_neighbor_repulsion,model.wall_buffer_distance,model.reaction_time=values
+                self.entry_models.pop(aid)
         stopped={(self.connector['native_lane_specs'][self.occupants[aid][0]]['branch'],self.occupants[aid][1])
                  for aid in self.incapacitated}
         for index,branch in enumerate(self.branches):
@@ -302,4 +403,10 @@ class NativePassage:
                     continue
                 slope=branch['bent_path'].sample(actor.position)[2] if branch.get('bent_path') else 1
                 actor.model.desired_speed=self.connector['speed_mps']*speed_factor*slope
+                if self.connector.get('kind')=='fare_gate':
+                    owner=next((aid for aid,(_,jid) in self.occupants.items() if jid==actor.id),None)
+                    if owner not in self.landing_released:
+                        # 출구 예약 전에는 목표를 지나쳐 되돌아오지 않고 앞에서 멈춘다.
+                        remaining=branch['length']-.16-actor.position[0]
+                        actor.model.desired_speed=min(actor.model.desired_speed,max(0.,remaining/.05))
             branch['sim'].iterate()

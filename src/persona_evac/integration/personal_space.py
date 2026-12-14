@@ -11,6 +11,7 @@ from shapely import prepare
 from shapely.geometry import LineString,Point,Polygon,box
 from shapely.ops import unary_union
 from persona_evac.integration.station_geometry import floor_geometry
+from persona_evac.integration.fire_scenarios import stair_fire_closure
 from persona_evac.agent_policy import ROOT,POLICY,VERSIONS
 from persona_evac.hashing import canonical_json
 
@@ -131,7 +132,14 @@ class PersonalSpace:
         self.visible_landmark_ids=set();self.people_view_active=False
         self._shortest_cache=None
         self.direct_landmark_links={}
+        self.observed_fire={}
+        self.fire_clearance={}
+        self.navigation_barriers=None
+        self.navigation_floors={}
         self.reached_frontiers={}
+        self.frontier_visits={}
+        from persona_evac.integration.navigation_progress import ExplorationProgress
+        self.exploration_progress=ExplorationProgress()
         if self.familiarity['level'] in {'limited','familiar'}:
             prior=prior_landmarks if self.familiarity['level']=='familiar' else PRIOR['landmarks']
             for item in prior:
@@ -185,20 +193,42 @@ class PersonalSpace:
 
     def shortest(self,area,pos):
         m=self.map_for(area);dist={};previous={};heap=[]
+        avoid_fire=area in self.fire_clearance or bool(self.navigation_barriers and self.navigation_barriers.exclusions)
         for k in self.current_origin_links:
-            if k in m['cells']:
+            if k in m['cells'] and (not avoid_fire or self.fire_clear(area,pos,cell_pos(k))):
                 d=math.dist(pos,cell_pos(k));dist[k]=d;heapq.heappush(heap,(d,k))
         while heap:
             d,k=heapq.heappop(heap)
             if d!=dist.get(k):continue
             for n,length in m['edges'].get(k,{}).items():
+                if avoid_fire and not self.fire_clear(area,cell_pos(k),cell_pos(n)):continue
                 if d+length<dist.get(n,math.inf):dist[n]=d+length;previous[n]=k;heapq.heappush(heap,(d+length,n))
         return dist,previous
+
+    def fire_clear(self,area,start,end):
+        if self.navigation_barriers and not self.navigation_barriers.flat_route_allowed(
+                area,self.navigation_floors.get(area),start,end):return False
+        blocked=self.fire_clearance.get(area)
+        if blocked is None:return True
+        path=Point(start) if tuple(start)==tuple(end) else LineString([start,end])
+        return blocked is None or not blocked.intersects(path)
+
+    def observe_fire(self,area,geometry,now):
+        if geometry.is_empty:return
+        old=self.observed_fire.get(area)
+        if old is not None and old.covers(geometry):return
+        merged=geometry if old is None else old.union(geometry)
+        self.observed_fire[area]=merged
+        self.fire_clearance[area]=merged.buffer(.24,join_style=2)
+        prepare(self.fire_clearance[area])
+        self._shortest_cache=None
+        return self.record(now,'fire_area_seen',{'area':area,'polygons':[list(p.exterior.coords) for p in getattr(geometry,'geoms',[geometry]) if p.geom_type=='Polygon']},'vision')
 
     def mark_frontier_reached(self,area,position,now):
         """현재 보이는 탐색 공간에 도달한 경험만 개인별로 기록한다."""
         key=tuple(value/GRID for value in position)
         self.reached_frontiers[area,key]=now
+        self.frontier_visits[area,key]=self.frontier_visits.get((area,key),0)+1
         self.visits[area,key]=self.visits.get((area,key),0)+1
 
     def options(self,area,pos,speed,now,current_target=None):
@@ -219,9 +249,12 @@ class PersonalSpace:
             return [list(cell_pos(p)) for p in reversed(result)]
         for sid,l in sorted(self.landmarks.items()):
             if l['area']!=area:continue
-            anchors=[k for k in m['landmark_links'].get(sid,[]) if k in dist]
+            # 직접 본 영구 차단만 기억한다. 미관측 계단의 전역 상태는 읽지 않는다.
+            if (l.get('current_state') or {}).get('entry_blocked'):continue
+            anchors=[k for k in m['landmark_links'].get(sid,[]) if k in dist and self.fire_clear(area,cell_pos(k),l['position'])]
             direct=self.direct_landmark_links.get(sid)
             direct=direct and direct['area']==area and now-direct['time_s']<=SENSOR['current_observation_ttl_s']
+            direct=direct and self.fire_clear(area,pos,l['position'])
             if not anchors and not direct:continue
             anchor=min(anchors,key=lambda k:dist[k]+math.dist(cell_pos(k),l['position'])) if anchors else None
             length=dist[anchor]+math.dist(cell_pos(anchor),l['position']) if anchors else math.inf
@@ -245,16 +278,36 @@ class PersonalSpace:
         # Frontiers are boundaries of the observed map, never hidden destination coordinates.
         frontiers=[];adaptive=m.get('adaptive',False);step=.25 if adaptive else 1
         known_cells=m['cells']|m['blocked']
-        known_targets=[l['position'] for l in self.landmarks.values() if l['area']==area]
+        known_targets=[l['position'] for l in self.landmarks.values() if l['area']==area
+                       and not (l.get('current_state') or {}).get('entry_blocked')]
+        reach=math.ceil(1/(GRID*step))
+        visit_offsets=[(dx*step,dy*step) for dx in range(-reach,reach+1) for dy in range(-reach,reach+1)
+                       if math.hypot(dx*step*GRID,dy*step*GRID)<=1.+1e-9]
+        continuous_cells=m.get('continuous_cells',set())
+        def visit_cost(k):
+            return sum(count for (a,n),count in self.frontier_visits.items()
+                       if a==area and math.dist(cell_pos(k),cell_pos(n))<=1.)
+        fine_cells=m.get('fine_cells',set())
         for k,d in dist.items():
+            if not self.exploration_progress.allows_frontier(area,cell_pos(k)):continue
+            if k in continuous_cells and k not in m.get('continuous_frontiers',()):continue
             if not adaptive and any(value!=round(value) for value in k):continue
+            # 성긴 지도 점 사이의 미표본 공간을 세밀 지도의 미관측 경계로
+            # 오인하지 않는다. 실제 세밀 관측으로 얻은 점만 확장한다.
+            if adaptive and k not in fine_cells and k not in continuous_cells:continue
             if now-self.reached_frontiers.get((area,k),-1e9)<FRONTIER_REVISIT_DELAY_S:continue
+            if k in continuous_cells and any(a==area and now-time<FRONTIER_REVISIT_DELAY_S
+                    and math.dist(cell_pos(k),cell_pos(n))<=.4 for (a,n),time in self.reached_frontiers.items()):continue
             unseen=sum((k[0]+dx*step,k[1]+dy*step) not in known_cells and (k,(k[0]+dx*step,k[1]+dy*step)) not in m['blocked_frontier_edges'] for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)))
             if not unseen or d<(.2 if adaptive else 2.5):continue
-            visited=self.visits.get((area,k),0)
+            # 자신의 도달 기록을 같은 작은 지역에도 적용한다. 먼 곳으로 갔다가
+            # 돌아왔다고 방문 이력이 사라지거나 옆 격자가 새 지역이 되지 않는다.
+            visited=visit_cost(k)
             prior_bearing=min((math.dist(cell_pos(k),p) for p in known_targets),default=0)
             # Locally known novelty and remembered bearing only; no global exit direction.
-            score=visited*30+d*.12+prior_bearing*.15-unseen*2
+            # 정지 중 센서 갱신 횟수가 아니라 실제 도달 횟수만 비교한다.
+            # 같은 지역을 다시 돌 때도 방문 비용은 누적된다.
+            score=(visited*6+d/max(.1,speed) if adaptive else visited*30+d*.12)+prior_bearing*.15-unseen*2
             frontiers.append((score,k,d,unseen,visited))
         selected=[]
         for _,k,d,unseen,visited in sorted(frontiers):
@@ -270,13 +323,14 @@ class PersonalSpace:
             if len(selected)==2:break
         if current_target and current_target.startswith('explore:') and current_target!='explore:none' and not any(p['id']==current_target for p in out):
             k=tuple(map(float,current_target.split(':')[1].split(',')))
-            if k in dist and now-self.reached_frontiers.get((area,k),-1e9)>=FRONTIER_REVISIT_DELAY_S:
+            if (k in dist and self.exploration_progress.allows_frontier(area,cell_pos(k))
+                    and now-self.reached_frontiers.get((area,k),-1e9)>=FRONTIER_REVISIT_DELAY_S):
                 out.append({'id':current_target,'kind':'frontier','position':list(cell_pos(k)),
                     'arrival_radius_m':.4 if adaptive else 1.,
                     'known_to_floor':None,'distance_m':round(dist[k],2),'walking_s':round(dist[k]/max(.1,speed),2),
                     'visible_people':None,'hazard':None,'past_state':None,'state_is_current':False,'age_s':None,
                     'source':'remembered_exploration_goal','observation_ids':self.last_observation_ids[-1:],
-                    'novelty':0,'visited':self.visits.get((area,k),0),'path':path(k)})
+                    'novelty':0,'visited':visit_cost(k),'path':path(k)})
         for option in out:
             option['observed_flow']=self.observed_flow(area,pos,now,option)
         return out
@@ -324,6 +378,7 @@ class OccludedSensor:
         self.areas,self.nodes,self.stairs,self.fire=areas,nodes,stairs,fire
         self.signs=signs;self.static_cache={};self.hazard_cache={};self.frame=None
         self.edge_lengths={};self.grid_coverage={}
+        self.local_route_builders={}
         # Wall predicates are static. Dynamic samples use exact coordinates and
         # the current frame so one ray cannot replace a nearby ray's FDS sample.
         self._static_ray_covered=lru_cache(maxsize=65536)(self._ray_covered)
@@ -332,6 +387,8 @@ class OccludedSensor:
         self._observer_point=lru_cache(maxsize=1024)(Point)
         self.boundaries={area:a['geometry'].boundary for area,a in areas.items()}
         self.visibility={};self.config=physical_config or {};self.geometry_by_floor={}
+        from persona_evac.integration.fire_navigation import FireBarriers
+        self.fire_barriers=FireBarriers(physical_config) if fire else FireBarriers()
         for floor in self.config.get('floors',[]):
             geom=floor_geometry(floor)
             if floor['id']=='B2' and self.config.get('train'):
@@ -391,6 +448,32 @@ class OccludedSensor:
             self.hazard_cache[key]=self.fire.sample(floor,pos,now) if self.fire else {'extinction_per_m':0,'temperature_c':20}
         return self.hazard_cache[key]
 
+    def observe_fire_routes(self,space,area,floor,pos,now):
+        """관측한 화원 주변의 좁은 우회로만 50cm 간격으로 직접 관측한다."""
+        observed=space.observed_fire[area];m=space.map_for(area);geom=self.areas[area]['geometry']
+        x0,y0,x1,y1=observed.bounds;seen=set()
+        for ix in range(math.floor((x0-1)*2),math.ceil((x1+1)*2)+1):
+            for iy in range(math.floor((y0-1)*2),math.ceil((y1+1)*2)+1):
+                q=(ix/2,iy/2);k=(ix/4,iy/4)
+                if math.dist(pos,q)>6 or not geom.covers(Point(q)) or geom.boundary.distance(Point(q))<.24:continue
+                if not space.fire_clear(area,q,q) or not self.visible(area,floor,pos,q,now):continue
+                seen.add(k)
+        for k in seen:
+            m['cells'].add(k);m['cell_first_seen'].setdefault(k,now)
+            for dx,dy in ((1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)):
+                n=(k[0]+dx*.25,k[1]+dy*.25)
+                if n not in seen:continue
+                a,b=cell_pos(k),cell_pos(n)
+                if (geom.covers(LineString([a,b]).buffer(.24)) and space.fire_clear(area,a,b)
+                        and self.visible(area,floor,pos,tuple((a[i]+b[i])/2 for i in (0,1)),now)):
+                    m['edges'].setdefault(k,{})[n]=math.dist(a,b)
+                    m['edge_first_seen'].setdefault((k,n),now)
+        m.setdefault('fine_cells',set()).update(seen)
+        connector=observed_connector_checker(geom,pos)
+        space.current_origin_links=[k for k in sorted(m['cells']) if math.dist(pos,cell_pos(k))<3.1
+                                    and connector(cell_pos(k)) and space.fire_clear(area,pos,cell_pos(k))]
+        space._shortest_cache=None
+
     def visible(self,area,floor,p,q,now):
         distance=math.dist(p,q)
         if distance>SENSOR['range_m'] or not self._static_ray_covered(area,floor,tuple(p),tuple(q)):return False
@@ -402,8 +485,40 @@ class OccludedSensor:
                 if contrast>SENSOR['smoke_contrast_budget']:return False
         return True
 
+    def observe_local_passages(self,space,area,floor,pos,now,reconnect=True):
+        """격자를 연결할 수 없을 때 보이는 몸 폭의 꺾인 경로를 개인 지도에 추가한다."""
+        from persona_evac.integration.observed_local_routes import ObservedLocalRoutes
+        builder=self.local_route_builders.get(area)
+        if builder is None:
+            builder=ObservedLocalRoutes(self.areas[area]['geometry']);self.local_route_builders[area]=builder
+        paths=builder.paths(pos,lambda q:self.visible(area,floor,pos,q,now),
+                            lambda a,b:space.fire_clear(area,a,b))
+        if not paths:return None
+        m=space.map_for(area);m['adaptive']=True;added=set()
+        for path in paths:
+            keys=[tuple(value/GRID for value in p) for p in path]
+            for k in keys:
+                if k not in m['cells']:added.add(k)
+                m['cells'].add(k);m['cell_first_seen'].setdefault(k,now)
+                m.setdefault('continuous_cells',set()).add(k)
+            for a,b in zip(keys,keys[1:]):
+                length=math.dist(cell_pos(a),cell_pos(b))
+                for start,end in ((a,b),(b,a)):
+                    m['edges'].setdefault(start,{})[end]=length
+                    m['edge_first_seen'].setdefault((start,end),now)
+            if reconnect or space.exploration_progress.newly_visible(area,path[-1]):
+                m.setdefault('continuous_frontiers',set()).add(keys[-1])
+            if keys[0] not in space.current_origin_links:space.current_origin_links.append(keys[0])
+        space._shortest_cache=None
+        space.exploration_progress.reveal(area,[p for path in paths for p in path],space.visible_landmark_ids)
+        if added:
+            return space.record(now,'local_passage_seen',{'area':area,'floor':floor,'observer_position':list(pos),
+                                'paths':[[list(p) for p in path] for path in paths]},'vision')
+
     def sense(self,space,r,runtime,now):
         area,floor,p=r['area'],r['floor'],r['pos'];geom=self.areas[area]['geometry'];m=space.map_for(area)
+        space.navigation_barriers=self.fire_barriers
+        space.navigation_floors[area]=floor
         space._shortest_cache=None
         boundary=self.boundaries[area]
         raw=self.physical(floor,p,now);hazard={'smoke':smoke_label(raw['extinction_per_m']),'heat':heat_label(raw['temperature_c'])}
@@ -463,6 +578,7 @@ class OccludedSensor:
                         if any(self.visible(area,floor,p,(x.x,x.y),now) for x in getattr(intersections,'geoms',[intersections]) if x.geom_type=='Point'):
                             m['blocked'].add(k)
             fine_new=fine_seen-m['cells'];new|=fine_new;m['cells']|=fine_seen
+            m.setdefault('fine_cells',set()).update(fine_seen)
             for k in fine_new:m['cell_first_seen'][k]=now
             for k in fine_seen:
                 check=observed_connector_checker(geom,cell_pos(k),boundary)
@@ -505,14 +621,27 @@ class OccludedSensor:
         heat_order={'normal':0,'warm':1,'hot':3,'unknown':0}
         for sid,s in self.stairs.items():
             node=self.nodes[s['from_node']]
-            if node['floor']!=floor or not self.visible(area,floor,p,(node['x'],node['y']),now):continue
-            position=[node['x'],node['y']];old=space.landmarks.get(sid);new_landmark=old is None
+            if node['floor']!=floor:continue
+            points=[(node['x'],node['y']),*[tuple(spec['entry'][:2]) for spec in s.get('native_lane_specs',[])]]
+            for path in s.get('native_paths',[]):
+                a,b=path[:2];dx,dy=b[0]-a[0],b[1]-a[1];length=math.hypot(dx,dy);ux,uy=dx/length,dy/length
+                half=s['native_branch_width_m']/2-.221
+                lateral=max(-half,min(half,-(p[0]-a[0])*uy+(p[1]-a[1])*ux))
+                points.append((a[0]-uy*lateral,a[1]+ux*lateral))
+            visible_points=[q for q in points if self.visible(area,floor,p,q,now)]
+            if not visible_points:continue
+            position=list(points[0] if points[0] in visible_points else min(visible_points,key=lambda q:math.dist(p,q)))
+            old=space.landmarks.get(sid);new_landmark=old is None
             if sid not in space.local_ids:space.local_ids[sid]=f'L{len(space.local_ids)+1}'
             space.visible_landmark_ids.add(sid)
             hraw=self.physical(floor,position,now)
             h={'smoke':smoke_label(hraw['extinction_per_m']),'heat':hazard['heat'] if math.dist(p,position)<=2 else 'unknown'}
             state={'people':sum(o['area']==node.get('area') and math.dist(o['position'],position)<5 for o in visible_people),'hazard':h}
+            if self.fire and stair_fire_closure(self.config,sid,now):
+                state.update(entry_blocked=True,reason='계단 입구 화재')
             previous=(old or {}).get('current_state')
+            if state.get('entry_blocked') and not (previous or {}).get('entry_blocked'):
+                landmark_risk_changed=True;landmark_critical=True
             previous_hazard=(previous or {}).get('hazard')
             if previous_hazard is not None and previous_hazard!=h:landmark_risk_changed=True
             old_h=previous_hazard or {'smoke':'clear','heat':'unknown'}
@@ -537,12 +666,27 @@ class OccludedSensor:
             current_ids.append(oid)
         current_ids.append(space.record(now,'local_hazard',{'area':area,'floor':floor,'position':list(p),'perceived':hazard},'local_sensation'))
         if new:current_ids.append(space.record(now,'space_seen',{'area':area,'floor':floor,'new_cells':len(new)},'vision'))
-        space.last_observation_ids=current_ids;space.last_sense=now;space.revision+=bool(new or discovered or hazard!=old_risk)
+        fire_observation=space.observe_fire(area,self.fire_barriers.observed(self,r,now,space.observed_fire.get(area)),now)
+        if fire_observation:
+            current_ids.append(fire_observation)
+            self.observe_fire_routes(space,area,floor,p,now)
+        progress=space.exploration_progress.observe(area,[cell_pos(k) for k in seen],space.visible_landmark_ids,now,p,
+                    r.get('agent',{}).get('distance_walked_m'))
+        if progress['cycle_detected']:
+            current_ids.append(space.record(now,'exploration_cycle_detected',{'area':area,'position':list(p),
+                'observation_epoch':progress['epoch']},'own_navigation'))
+        reconnect=not any(space.fire_clear(area,p,cell_pos(k)) for k in space.current_origin_links)
+        no_options=not space.options(area,p,1.,now,r.get('target'))
+        if reconnect or no_options and (now>=m.get('local_rescan_after_s',-1) or m.get('local_rescan_epoch')!=progress['epoch']):
+            passage=self.observe_local_passages(space,area,floor,p,now,reconnect=reconnect)
+            m['local_rescan_after_s']=now+2;m['local_rescan_epoch']=progress['epoch']
+            if passage:current_ids.append(passage);new.add(tuple(value/GRID for value in p))
+        space.last_observation_ids=current_ids;space.last_sense=now;space.revision+=bool(new or discovered or hazard!=old_risk or fire_observation)
         if m.get('adaptive'):center=(round(p[0]*2)/4,round(p[1]*2)/4)
         space.visits[area,center]=space.visits.get((area,center),0)+1
         smoke_order={'clear':0,'light':1,'dense':2,'opaque':3};heat_order={'normal':0,'warm':1,'hot':3}
         smoke_up=smoke_order[hazard['smoke']]>smoke_order[old_risk['smoke']]
         heat_up=heat_order[hazard['heat']]>heat_order[old_risk['heat']]
         return {'discovered':discovered,'map_expanded':bool(new),'risk_increased':smoke_up or heat_up,
-                'risk_changed':hazard!=old_risk or landmark_risk_changed,
-                'critical':landmark_critical or smoke_up and smoke_order[hazard['smoke']]>=2 or heat_up and heat_order[hazard['heat']]>=3}
+                'risk_changed':bool(fire_observation) or hazard!=old_risk or landmark_risk_changed,
+                'critical':bool(fire_observation) or landmark_critical or smoke_up and smoke_order[hazard['smoke']]>=2 or heat_up and heat_order[hazard['heat']]>=3}

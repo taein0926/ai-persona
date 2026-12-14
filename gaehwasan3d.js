@@ -330,8 +330,8 @@ function fireUpdate(time) {
   }
   const ft=time+data.fire.metadata.fire.evacuation_start_s;
   for(const flame of flames) {
-    const s=flame.userData.stage,f=THREE.MathUtils.clamp((ft-s.start_s)/(s.full_s-s.start_s),0,1);
-    flame.visible=f>0;flame.scale.setScalar(Math.cbrt(f)*(1+.06*Math.sin(time*12+s.car_id)));
+    const s=flame.userData.stage,f=ft>=s.full_s?1:ft<s.start_s?0:THREE.MathUtils.clamp((ft-s.start_s)/(s.full_s-s.start_s),0,1);
+    flame.visible=f>0;flame.scale.setScalar(Math.cbrt(f)*(1+.06*Math.sin(time*12+(s.car_id??0))));
   }
 }
 function rebuild() {
@@ -389,8 +389,11 @@ function rebuild() {
     cells.forEach((c,i)=>{dummy.position.copy(v({floor:c.floor,x:c.x+c.w/2,y:c.y+c.h/2}));dummy.position.y+=.035;dummy.scale.set(c.w,1,c.h);dummy.updateMatrix();fireMesh.setMatrixAt(i,dummy.matrix);});root.add(fireMesh);
     const f=data.fire.metadata.fire;
     for(const stage of f.stages||[{rect:f.rect,start_s:0,full_s:f.ramp_full_s,car_id:0}]) {
-      const [x,y,w,h]=stage.rect,group=new THREE.Group();group.position.copy(v({floor:f.floor,x:x+w/2,y:y+h/2}));group.position.y+=data.scenario.train?2.4:0;
-      for(let k=0;k<5;k++) {const flame=new THREE.Mesh(new THREE.ConeGeometry(.55,2.5,7),new THREE.MeshBasicMaterial({color:k%2?0xffb32c:0xff5427}));flame.position.set((k%3-.9)*.7,1.2+Math.floor(k/3)*.3,(k%2-.5)*.8);group.add(flame);}
+      const [x,y,w,h]=stage.rect,group=new THREE.Group();group.position.copy(v({floor:f.floor,x:x+w/2,y:y+h/2}));group.position.y+=data.scenario.train&&stage.car_id!=null?2.4:0;
+      const floorFire=stage.car_id==null,cols=Math.max(1,Math.ceil(w)),rows=Math.max(1,Math.ceil(h));
+      for(let k=0;k<(floorFire?cols*rows:5);k++) {const flame=new THREE.Mesh(new THREE.ConeGeometry(.55,2.5,7),new THREE.MeshBasicMaterial({color:k%2?0xffb32c:0xff5427}));
+        if(floorFire)flame.position.set(((k%cols+.5)/cols-.5)*w,1.2,-((Math.floor(k/cols)+.5)/rows-.5)*h);
+        else flame.position.set((k%3-.9)*.7,1.2+Math.floor(k/3)*.3,(k%2-.5)*.8);group.add(flame);}
       group.userData.stage=stage;flames.push(group);root.add(group);
     }
     if(data.fire.volume) {

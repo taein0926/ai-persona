@@ -1,0 +1,1481 @@
+{
+  "source_run": "20261109T053707",
+  "source_sha256": "54f6d20526d463980d66b541e05a654015b2c85da722b201ea0ddd177e064343",
+  "cases": [
+    {
+      "stair": "A_W",
+      "time_s": 100,
+      "people": [
+        {
+          "agent_id": 1,
+          "position": [
+            85.2769388354283,
+            29.16794288413635
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 3,
+          "position": [
+            82.11523469089737,
+            29.006797888782483
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 6,
+          "position": [
+            83.53814321721026,
+            28.934440269643158
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 8,
+          "position": [
+            86.4077846610979,
+            26.73901988289454
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 9,
+          "position": [
+            82.93809761238839,
+            27.616294320478495
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 11,
+          "position": [
+            85.29040057214654,
+            28.00339762953287
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 14,
+          "position": [
+            85.00329242749368,
+            28.823353287563464
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 17,
+          "position": [
+            82.57555584622101,
+            27.362087168029966
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 18,
+          "position": [
+            82.82795496412223,
+            29.390872979416446
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 19,
+          "position": [
+            83.14484002785858,
+            30.377072792886363
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 22,
+          "position": [
+            84.37217653934461,
+            29.051872742452968
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 24,
+          "position": [
+            83.92188948853567,
+            27.617600122854565
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 27,
+          "position": [
+            85.21475524911133,
+            27.455898599621477
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 28,
+          "position": [
+            85.11824661045478,
+            29.589081486352924
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 33,
+          "position": [
+            85.67360862764814,
+            26.0920761003739
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 36,
+          "position": [
+            86.05570530018852,
+            26.469720188682473
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 37,
+          "position": [
+            82.7922350352033,
+            26.977406763491196
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 38,
+          "position": [
+            82.37583811870635,
+            28.573341060461043
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 42,
+          "position": [
+            84.33870939468656,
+            29.94699249121739
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 43,
+          "position": [
+            86.93310614376969,
+            26.300977298967474
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 44,
+          "position": [
+            83.96581113770286,
+            27.07849198511513
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 46,
+          "position": [
+            83.70644968926794,
+            28.001248237399235
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 47,
+          "position": [
+            83.44495188151303,
+            30.054380266662623
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 48,
+          "position": [
+            84.17772516225362,
+            28.45522393832798
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 49,
+          "position": [
+            84.9098851020502,
+            27.782331503248802
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 51,
+          "position": [
+            85.02156260977178,
+            28.351716994189474
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 52,
+          "position": [
+            85.42585090886364,
+            30.781066214956052
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 53,
+          "position": [
+            85.2578619969363,
+            30.22562708701342
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 57,
+          "position": [
+            81.7244433816024,
+            27.75081650681608
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 58,
+          "position": [
+            81.84727624022425,
+            27.3231657976552
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 59,
+          "position": [
+            82.3131441026114,
+            26.892477969343698
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 61,
+          "position": [
+            84.20541716028514,
+            28.016065302309073
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 62,
+          "position": [
+            83.8636895528494,
+            29.919069525874086
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 63,
+          "position": [
+            84.51154350650216,
+            30.353157010436487
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 64,
+          "position": [
+            85.38646264156628,
+            28.597578850688464
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 66,
+          "position": [
+            84.82334340057326,
+            27.254602263717825
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 69,
+          "position": [
+            87.24401925477088,
+            26.61296878724295
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 72,
+          "position": [
+            86.12963507027139,
+            24.67837649364616
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 74,
+          "position": [
+            82.81501336432173,
+            28.07611955855915
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 76,
+          "position": [
+            84.77715453567428,
+            29.223929466613917
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 78,
+          "position": [
+            85.2725643587313,
+            27.019712148222954
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 83,
+          "position": [
+            85.01266000193473,
+            26.66392587582013
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 89,
+          "position": [
+            81.9353360499602,
+            28.588719035185694
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 91,
+          "position": [
+            82.24142345929143,
+            29.430181481157142
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 92,
+          "position": [
+            83.59063056032831,
+            27.308364479085686
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 93,
+          "position": [
+            82.23891306382744,
+            27.654562137116027
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 94,
+          "position": [
+            82.49190950431556,
+            29.791963733539433
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 96,
+          "position": [
+            83.37187327436442,
+            27.690132231324757
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 97,
+          "position": [
+            82.79311778511496,
+            30.11270283617755
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 98,
+          "position": [
+            82.37410193713076,
+            28.081457689348895
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 99,
+          "position": [
+            84.3832567191286,
+            27.235029784261382
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 102,
+          "position": [
+            84.1080110795998,
+            25.91333776057154
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 104,
+          "position": [
+            83.25399944686023,
+            30.857116099181514
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 107,
+          "position": [
+            84.65558393450875,
+            30.838154047448548
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 108,
+          "position": [
+            83.14354223572148,
+            29.717555353220813
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 109,
+          "position": [
+            85.65847458626183,
+            30.407587469919886
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 111,
+          "position": [
+            82.83292975014908,
+            30.729409847556038
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 112,
+          "position": [
+            83.56613133663375,
+            29.594937698419873
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 114,
+          "position": [
+            85.50072416214252,
+            25.192395779649846
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 117,
+          "position": [
+            83.27398661113324,
+            28.55345759810868
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 121,
+          "position": [
+            85.65428228102778,
+            27.255308240018838
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 124,
+          "position": [
+            82.99046900564386,
+            28.92823234575037
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 126,
+          "position": [
+            83.2570710177856,
+            29.27901943844116
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 127,
+          "position": [
+            83.72949955812402,
+            28.440644213830275
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 128,
+          "position": [
+            83.55787732490658,
+            30.538897428797938
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 129,
+          "position": [
+            84.61984656971852,
+            28.172203343454814
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 131,
+          "position": [
+            84.60663949694174,
+            28.612051175692876
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 134,
+          "position": [
+            86.8442824712257,
+            26.798398792975433
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 139,
+          "position": [
+            86.51311429115569,
+            25.781325067035635
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 143,
+          "position": [
+            84.73531526221058,
+            26.31313202623752
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 146,
+          "position": [
+            81.93703025979941,
+            28.13611323407938
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 147,
+          "position": [
+            83.15814576182633,
+            27.22737446044564
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 148,
+          "position": [
+            82.55698754339844,
+            29.010862089316568
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 149,
+          "position": [
+            83.86974130120471,
+            29.271923892374417
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 151,
+          "position": [
+            84.27227487347932,
+            29.50095529229748
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 152,
+          "position": [
+            84.23740961159083,
+            30.701152295474326
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 153,
+          "position": [
+            85.02481079015908,
+            30.598839266040578
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 154,
+          "position": [
+            84.68363180930669,
+            29.657879564302956
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 156,
+          "position": [
+            85.65633349753378,
+            28.9450982420122
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 157,
+          "position": [
+            85.60139852677428,
+            27.692133650489627
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 161,
+          "position": [
+            84.61288345520839,
+            26.859701176239035
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 164,
+          "position": [
+            86.97304509161741,
+            25.836431147792343
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 166,
+          "position": [
+            86.2438274945828,
+            25.366350626743323
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 167,
+          "position": [
+            82.47579083637069,
+            30.471499176349656
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 168,
+          "position": [
+            83.25357389250021,
+            28.113931072668684
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 172,
+          "position": [
+            85.58160984227779,
+            24.538757872098927
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 173,
+          "position": [
+            86.09669939055865,
+            25.968861366992076
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 176,
+          "position": [
+            85.82994328973176,
+            25.615897999875525
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 177,
+          "position": [
+            82.81390603478262,
+            28.52424912099292
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 178,
+          "position": [
+            84.48322161631661,
+            27.674819615420905
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 179,
+          "position": [
+            83.83550921966354,
+            30.880250243588627
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 181,
+          "position": [
+            85.47699183497079,
+            29.84407484408404
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 183,
+          "position": [
+            85.65542705225128,
+            28.24932600184455
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 184,
+          "position": [
+            85.39445619368229,
+            26.438282845287155
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 187,
+          "position": [
+            83.96889901924327,
+            28.842684098806654
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 188,
+          "position": [
+            83.98134392408788,
+            30.343048723277327
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 189,
+          "position": [
+            84.84684333591271,
+            30.06681492193859
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 192,
+          "position": [
+            85.64963885583317,
+            29.439361357521182
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 193,
+          "position": [
+            85.65121465274522,
+            26.79560513145161
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        },
+        {
+          "agent_id": 198,
+          "position": [
+            86.48254716376748,
+            26.29660850401674
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_W"
+          ]
+        }
+      ]
+    },
+    {
+      "stair": "A_E",
+      "time_s": 40,
+      "people": [
+        {
+          "agent_id": 4,
+          "position": [
+            117.25812382811625,
+            30.28793193251898
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 7,
+          "position": [
+            118.58977822902155,
+            30.645584197884872
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 13,
+          "position": [
+            115.55588419068673,
+            25.940496711318843
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 16,
+          "position": [
+            117.82238810830493,
+            29.00493957881776
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 23,
+          "position": [
+            118.01110816137249,
+            30.948771622842884
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 31,
+          "position": [
+            118.28937578505267,
+            26.68773609943018
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 32,
+          "position": [
+            118.49495424577994,
+            31.147615419469457
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 33,
+          "position": [
+            119.13643349253498,
+            26.23216317568266
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 39,
+          "position": [
+            117.8250623072262,
+            27.231449085501716
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 56,
+          "position": [
+            117.32416122261198,
+            31.010189442935218
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 68,
+          "position": [
+            117.64163693865054,
+            30.704806741682845
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 71,
+          "position": [
+            117.84734971935895,
+            29.847078962828686
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 73,
+          "position": [
+            120.8210103723173,
+            29.737901643295697
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 82,
+          "position": [
+            117.59886409481865,
+            29.470888092747675
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 84,
+          "position": [
+            118.1482573303594,
+            30.488397819082376
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 86,
+          "position": [
+            118.41159491450111,
+            27.751697811960963
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 87,
+          "position": [
+            118.83358014368113,
+            30.156166196611842
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 116,
+          "position": [
+            118.4472842374133,
+            29.575482247367948
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 118,
+          "position": [
+            118.27152871547439,
+            30.046960324068092
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 123,
+          "position": [
+            117.25220936800322,
+            28.817626771358626
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 136,
+          "position": [
+            117.75499130058398,
+            30.27940578258678
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 137,
+          "position": [
+            117.04703533672847,
+            26.606936115957406
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 141,
+          "position": [
+            115.51540145834565,
+            26.679907839548495
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 142,
+          "position": [
+            118.9328925414701,
+            28.477853663265492
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 143,
+          "position": [
+            121.91144789038236,
+            30.38213766140279
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 158,
+          "position": [
+            117.36819854131937,
+            28.21899021541729
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 162,
+          "position": [
+            114.10741164780029,
+            26.21592199948566
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 164,
+          "position": [
+            117.00021249435896,
+            25.910398075970562
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 166,
+          "position": [
+            119.76594948052762,
+            29.074729533591636
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 171,
+          "position": [
+            117.36347722374191,
+            29.860297248610568
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 174,
+          "position": [
+            118.10522403162126,
+            31.3947255990852
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 194,
+          "position": [
+            117.6761503726865,
+            31.276650577331306
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        },
+        {
+          "agent_id": 199,
+          "position": [
+            117.93658881578747,
+            28.39943373822661
+          ],
+          "status": "walking",
+          "nearby": [
+            "A_E"
+          ]
+        }
+      ]
+    }
+  ]
+}

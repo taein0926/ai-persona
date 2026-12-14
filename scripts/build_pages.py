@@ -19,7 +19,7 @@ AGENT_FIELDS = (
     'personal_knowledge','observations','people_observations',
 )
 DECISION_FIELDS = ('agent_id','time_s','priority','requested_movement','raw_model_choice','executed_target')
-OBSERVATION_FIELDS = ('id','time_s','kind','landmark_id','to_floor','floor','perceived')
+OBSERVATION_FIELDS = ('id','time_s','kind','landmark_id','to_floor','floor','perceived','area','polygons')
 ASSETS = ('gaehwasan.js','gaehwasan3d.js','station_viewer.js','private_inspector.js',
     'gaehwasan.css','station_base.css','pages_replay.js','vendor/three/three.module.js',
     'vendor/three/three.core.js','vendor/three/OrbitControls.js','vendor/three/LICENSE')
@@ -48,7 +48,7 @@ def project_replay(source):
         agent['initial_knowledge']={key:pick(value,('to_floor',))
                                     for key,value in original.get('initial_knowledge',{}).items()}
         agent['observations']=[pick(row,OBSERVATION_FIELDS) for row in original.get('observations',[])
-            if row['kind'] in {'landmark_seen','connection_learned','local_hazard'}]
+            if row['kind'] in {'landmark_seen','connection_learned','local_hazard','fire_area_seen'}]
         agent['people_observations']=[{**pick(row,('time_s','floor')),'people_count':len(row['people'])}
                                       for row in original.get('people_observations',[])]
         data['agents'].append(agent)
@@ -123,6 +123,7 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
     html=html.replace('로컬 Gemma 4 E2B','저장된 개인별 판단')
     html=re.sub(r'(<select\b[^>]*id="agentCount"[^>]*>).*?(</select>)',r'\g<1><option selected>100</option>\2',html,flags=re.S)
     html=re.sub(r'(<select\b[^>]*id="fireMode"[^>]*>).*?(</select>)',r'\g<1><option value="fds" selected>5호선 열차 화재</option>\2',html,flags=re.S)
+    html=re.sub(r'<label\b[^>]*for="durationSeconds"[^>]*>.*?</label>\s*<select\b[^>]*id="durationSeconds"[^>]*>.*?</select>','',html,flags=re.S)
     importmap=re.search(r'<script type="importmap">(.*?)</script>',html).group(1)
     security='<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="'+csp(importmap)+'">'
     html=html.replace('<head>','<head>\n  '+security)

@@ -26,4 +26,4 @@
 
 JSON·HTML·CSV는 저장된 보고서 그대로 보관합니다. [출처 해시](provenance.json)는 공개 문서의 원본 SHA-256입니다. 보고서의 `/app`·`output/analysis` 경로와 코드 서명은 실험 당시 기록이며 공개 웹 API나 현재 체크아웃 경로를 뜻하지 않습니다.
 
-`scripts/extract_decision_scenes.py`는 저장 결과에서 비교 후보를 추출하고, `scripts/compare_decision_traits.py`는 명시적으로 실행한 경우 새 LLM 판단을 요청합니다. `scripts/render_trait_comparison.py`는 JSON을 HTML로 변환합니다. 실행 도구와 게시한 과거 실험 코드 서명이 다를 수 있으므로 새 실행을 과거 실험의 동일 재현으로 표시하지 않습니다. 후속 정책의 변경 자체는 공개 계산 엔진에 포함하지 않았습니다.
+`scripts/extract_decision_scenes.py`는 저장 결과에서 비교 후보를 추출하고, `scripts/compare_decision_traits.py`는 명시적으로 실행한 경우 새 LLM 판단을 요청합니다. 실행 도구와 게시한 과거 실험 코드 서명이 다를 수 있으므로 새 실행을 과거 실험의 동일 재현으로 표시하지 않습니다. 후속 정책의 변경 자체는 공개 계산 엔진에 포함하지 않았습니다.

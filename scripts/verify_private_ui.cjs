@@ -74,9 +74,9 @@ const assert=require('assert'),fs=require('fs');
     }));
     await select(sample.memory.id);await time(sample.memory.time+.01);
     assert((await page.locator('.agent-decision-row').innerText()).includes(`${sample.memory.time.toFixed(1)}초`));
-    await page.locator('details[data-section="history"] > summary').click();
+    assert(await page.locator('#decisionLog').isVisible());
     assert(await page.locator('#decisionLog .decision-row').count()>0);
-    await page.locator('details[data-section="history"] > summary').click();
+    assert(await page.locator('details[data-section="history"] > summary').count()===0);
     await select(sample.stair.id);await time(sample.stair.time);
     assert(await page.locator('details[data-section="fds"]').count()===0);
     await select(sample.unfinished);await time(600);
@@ -87,7 +87,9 @@ const assert=require('assert'),fs=require('fs');
     await page.locator('#play').click();await page.waitForFunction(()=>state.time>1,{timeout:30000});await page.locator('#play').click();
     assert(await page.locator('details[data-section="background"]').evaluate(n=>n.open));
     await select(sample.completed.id);await time(sample.completed.time+.3);
-    assert((await page.locator('.agent-completion').innerText()).includes(`${sample.completed.time.toFixed(1)}초`));
+    assert(await page.locator('.agent-completion').count()===0);
+    assert.deepEqual(await page.locator('.agent-position-facts tbody>tr:first-child th').allTextContents(),['위치','대피 완료']);
+    assert(await page.locator('.agent-position-facts tbody>tr:first-child td').last().innerText()===await page.evaluate(()=>stationFacilityLabel(state.data.agents.find(a=>a.agent_id===state.selected).exit_id)));
     assert(await page.locator('.agent-decision-row').count()===1);
     assert(await page.locator('.agent-gas-row').count()===1);
     await time(0);
@@ -95,7 +97,7 @@ const assert=require('assert'),fs=require('fs');
     assert(await page.locator('.agent-decision-row').isVisible());
     await page.locator('details[data-section="background"] > summary').click();
     await select(sample.memory.id);await time(sample.memory.time+.01);
-    assert(!(await page.locator('#decisionLog').isVisible()));
+    assert(await page.locator('#decisionLog').isVisible());
     const fits=await page.locator('.inspector-content').evaluate(n=>n.scrollHeight<=n.clientHeight);
     assert(fits);
     await page.locator('#personaInspector').screenshot({path:'output/qa/compact_inspector.png'});
@@ -125,7 +127,7 @@ const assert=require('assert'),fs=require('fs');
     }
     await page.locator('#zoomFit').click();assert.deepEqual(errors,[]);
     const report={count:100,layout_preserved:true,unified_classification_evidence_nine_summaries:true,
-      no_future_knowledge_at_start:true,decision_history_visible_on_demand:true,
+      no_future_knowledge_at_start:true,decision_history_always_visible:true,
       researcher_fds_details_removed:true,unfinished_agent_remains_visible:true,
       playback_and_selection:true,expanded_background_survives_playback:true,removed_controls_stay_removed:true,
       compact_summary_visible:true,evidence_collapsed_by_default:true,completion_follows_playback:true,

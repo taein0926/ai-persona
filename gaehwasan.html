@@ -11,8 +11,9 @@
     <aside class="scene-panel" aria-label="실행 설정과 에이전트 목록">
       <h2 class="panel-title">시뮬레이션 설정</h2>
       <section class="settings-block"><form id="stairsForm">
-        <label for="agentCount">대피 인원</label><select id="agentCount"><option>10</option><option>30</option><option>60</option><option selected>100</option></select>
-        <label for="fireMode">화재 시나리오</label><select id="fireMode"><option value="fds">5호선 열차 화재</option><option value="off">없음</option></select>
+        <label for="agentCount">대피 인원</label><select id="agentCount"><option value="50">50명</option><option value="100" selected>100명</option><option value="200">200명</option></select>
+        <label for="fireMode">화재 시나리오</label><select id="fireMode"><option value="fds">열차 화재</option><option value="stair_fire">계단 앞 화재</option><option value="off">화재 없음</option></select>
+        <label for="durationSeconds">계산 시간</label><select id="durationSeconds" required><option value="500" selected>500초</option><option value="600">600초</option></select>
         <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="gemma">로컬 Gemma 4 E2B</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
       </form></section>
       <div id="message" role="status" aria-live="polite">불러오는 중</div>

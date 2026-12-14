@@ -21,11 +21,18 @@ def station_signature():
         "integration/personal_space.py",
         "integration/private_strategy.py",
         "integration/fds_environment.py",
+        "integration/fire_navigation.py",
+        "integration/observed_local_routes.py",
+        "integration/fire_connectivity_audit.py",
+        "integration/emergency_stair_egress.py",
+        "integration/navigation_progress.py",
+        "integration/fire_scenarios.py",
         "integration/gas_exposure.py",
         "integration/fds_station_geometry.py",
         "persona/experimental_profile.py",
         "persona/full_profile.py",
         "persona/station_population.py",
+        "persona/population_inputs.py",
         "llm/private_decisions.py",
         "llm/ollama.py",
         "llm/common.py",
@@ -34,6 +41,7 @@ def station_signature():
     paths = [ROOT / "src/persona_evac" / name for name in names]
     paths += [
         ROOT / "configs/scenarios/gaehwasan.json",
+        ROOT / "configs/scenarios/gaehwasan_stair_fire.json",
         *sorted((ROOT / "configs/agents").glob("*.json")),
     ]
     digest = hashlib.sha256()

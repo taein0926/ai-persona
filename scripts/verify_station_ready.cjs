@@ -41,12 +41,12 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require(
     const initial=await snapshot();
     assert(!initial.has_results&&!initial.summary_present&&!initial.results_hidden&&initial.play_disabled&&!initial.calculate_disabled);
     assert.equal(initial.segments,0);assert.equal(initial.people,100);assert.equal(initial.status,'ready');assert(initial.enabled);
-    assert.equal(initial.fire_mode,'fds');assert.equal(initial.behavior_mode,'qwen');assert.equal(initial.fds_status,'ready');
+    assert.equal(initial.fire_mode,'fds');assert.equal(initial.behavior_mode,'gemma');assert.equal(initial.fds_status,'ready');
     assert(!/미리보기|이전 구조|보류 중/.test(initial.message));assert.equal(posts.length,0);
     await page.getByRole('button',{name:'페르소나 2 선택',exact:true}).click();
     await page.getByRole('button',{name:'시뮬레이션 계산',exact:true}).click();
     await page.getByRole('status').filter({hasText:'검증용 요청 차단'}).waitFor();
-    assert.equal(posts.length,1);assert.equal(posts[0].agent_count,100);assert.equal(posts[0].fire_mode,'fds');assert.equal(posts[0].behavior_mode,'qwen');
+    assert.equal(posts.length,1);assert.equal(posts[0].agent_count,100);assert.equal(posts[0].fire_mode,'fds');assert.equal(posts[0].behavior_mode,'gemma');
     mode='missing';await page.reload();await ready();assert(!(await snapshot()).has_results);
     // A stationary, test-only replay checks the result UI without a solver call.
     fixture=await page.evaluate(()=>JSON.parse(JSON.stringify(state.data)));
