@@ -30,7 +30,7 @@ let facilityTarget=null;
 let volumeOpacity=1;
 // 승강장을 수평으로 두고 계단·출구가 위에 보이는 공통 시작 시점.
 const HOME_VIEW={target:[107.4,19,-21],offset:[-10,24,-145],zoom:1.94};
-let floors=[], fireMesh, fireColors, volumeMesh, volumeAlpha, fireKey='', selectedLabel, selectedRoute, lastSelected, overview=true, flames=[], cameraScenarioKey=null;
+let floors=[], fireRoot, fireMesh, fireColors, volumeMesh, volumeAlpha, fireKey='', selectedLabel, selectedRoute, lastSelected, overview=true, flames=[], cameraScenarioKey=null, builtSceneKey=null;
 const v = p => new THREE.Vector3(p.x, elevation(p.floor), -p.y);
 const elevation = id => (data.scenario.floors.find(f=>f.id===id)?.elevation_m ?? 8)*separation;
 const palette={pre_moving:0xcaa342,walking:0x168b74,waiting:0xb33e88,queueing:0xdd8620,on_stairs:0x3166c5,incapacitated:0xb91c1c};
@@ -351,6 +351,31 @@ function fireUpdate(time) {
     flame.visible=f>0;flame.scale.setScalar(Math.cbrt(f)*(1+.06*Math.sin(time*12+(s.car_id??0))));
   }
 }
+function buildFire() {
+  if(fireRoot){root.remove(fireRoot);fireRoot.traverse(n=>{if(n.geometry&&n.geometry!==boxGeometry)n.geometry.dispose();if(n.material)n.material.dispose();});}
+  fireRoot=null;fireMesh=null;volumeMesh=null;fireColors=null;volumeAlpha=null;flames=[];fireKey='';
+  if(!data.fire?.enabled)return;
+  fireRoot=new THREE.Group();root.add(fireRoot);
+  const cells=data.fire.cells,geo=new THREE.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
+  fireColors=new THREE.InstancedBufferAttribute(new Float32Array(cells.length),1);geo.setAttribute('instanceAlpha',fireColors);
+  const mat=alphaMaterial();
+  fireMesh=new THREE.InstancedMesh(geo,mat,cells.length);const dummy=new THREE.Object3D();
+  cells.forEach((c,i)=>{dummy.position.copy(v({floor:c.floor,x:c.x+c.w/2,y:c.y+c.h/2}));dummy.position.y+=.035;dummy.scale.set(c.w,1,c.h);dummy.updateMatrix();fireMesh.setMatrixAt(i,dummy.matrix);});fireRoot.add(fireMesh);
+  const f=data.fire.metadata.fire;
+  for(const stage of f.stages||[{rect:f.rect,start_s:0,full_s:f.ramp_full_s,car_id:0}]) {
+    const [x,y,w,h]=stage.rect,group=new THREE.Group();group.position.copy(v({floor:f.floor,x:x+w/2,y:y+h/2}));group.position.y+=data.scenario.train&&stage.car_id!=null?2.4:0;
+    const floorFire=stage.car_id==null,cols=Math.max(1,Math.ceil(w)),rows=Math.max(1,Math.ceil(h));
+    for(let k=0;k<(floorFire?cols*rows:5);k++) {const flame=new THREE.Mesh(new THREE.ConeGeometry(.55,2.5,7),new THREE.MeshBasicMaterial({color:k%2?0xffb32c:0xff5427}));
+      if(floorFire)flame.position.set(((k%cols+.5)/cols-.5)*w,1.2,-((Math.floor(k/cols)+.5)/rows-.5)*h);
+      else flame.position.set((k%3-.9)*.7,1.2+Math.floor(k/3)*.3,(k%2-.5)*.8);group.add(flame);}
+    group.userData.stage=stage;flames.push(group);fireRoot.add(group);
+  }
+  if(data.fire.volume) {
+    const volume=data.fire.volume,geo=new THREE.PlaneGeometry(5,2);volumeAlpha=new THREE.InstancedBufferAttribute(new Float32Array(volume.voxels.length),1);geo.setAttribute('instanceAlpha',volumeAlpha);
+    volumeMesh=new THREE.InstancedMesh(geo,alphaMaterial(true),volume.voxels.length);const voxel=new THREE.Object3D();
+    volume.voxels.forEach((p,i)=>{const lo=smokeHeight(Math.max(0,p.z-.5)),hi=smokeHeight(p.z+.5);voxel.position.set(p.x,(lo+hi)/2,-p.y);voxel.scale.set(1,hi-lo,1);voxel.updateMatrix();volumeMesh.setMatrixAt(i,voxel.matrix);volumeMesh.setColorAt(i,new THREE.Color('#52565e'));});fireRoot.add(volumeMesh);
+  }
+}
 function rebuild() {
   if(labelRoot){labelScene.remove(labelRoot);labelRoot.traverse(n=>{n.material?.map?.dispose();n.material?.dispose();});}
   labelRoot=new THREE.Group();labelScene.add(labelRoot);
@@ -359,7 +384,7 @@ function rebuild() {
   if(floorDepthRoot)floorDepthScene.remove(floorDepthRoot);
   floorDepthRoot=new THREE.Group();floorDepthScene.add(floorDepthRoot);
   structureRoot=new THREE.Group();structureScene.add(structureRoot);
-  root=new THREE.Group();scene.add(root);people.clear();paths.clear();floors=[];fireMesh=null;volumeMesh=null;flames=[];fireKey='';
+  root=new THREE.Group();scene.add(root);people.clear();paths.clear();floors=[];fireRoot=null;fireMesh=null;volumeMesh=null;flames=[];fireKey='';
   for(const f of data.scenario.floors) {
     const mats=[];
     const polys=data.scenario.display3d_openings?.[separation.toFixed(1)]?.[f.id]||data.scenario.display3d?.[f.id]||f.polygons.map(outer=>({outer,holes:[]}));
@@ -398,27 +423,7 @@ function rebuild() {
   buildTrain();
   for(const a of data.agents)makePerson(a);
   buildSelection();
-  if(data.fire?.enabled) {
-    const cells=data.fire.cells,geo=new THREE.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
-    fireColors=new THREE.InstancedBufferAttribute(new Float32Array(cells.length),1);geo.setAttribute('instanceAlpha',fireColors);
-    const mat=alphaMaterial();
-    fireMesh=new THREE.InstancedMesh(geo,mat,cells.length);const dummy=new THREE.Object3D();
-    cells.forEach((c,i)=>{dummy.position.copy(v({floor:c.floor,x:c.x+c.w/2,y:c.y+c.h/2}));dummy.position.y+=.035;dummy.scale.set(c.w,1,c.h);dummy.updateMatrix();fireMesh.setMatrixAt(i,dummy.matrix);});root.add(fireMesh);
-    const f=data.fire.metadata.fire;
-    for(const stage of f.stages||[{rect:f.rect,start_s:0,full_s:f.ramp_full_s,car_id:0}]) {
-      const [x,y,w,h]=stage.rect,group=new THREE.Group();group.position.copy(v({floor:f.floor,x:x+w/2,y:y+h/2}));group.position.y+=data.scenario.train&&stage.car_id!=null?2.4:0;
-      const floorFire=stage.car_id==null,cols=Math.max(1,Math.ceil(w)),rows=Math.max(1,Math.ceil(h));
-      for(let k=0;k<(floorFire?cols*rows:5);k++) {const flame=new THREE.Mesh(new THREE.ConeGeometry(.55,2.5,7),new THREE.MeshBasicMaterial({color:k%2?0xffb32c:0xff5427}));
-        if(floorFire)flame.position.set(((k%cols+.5)/cols-.5)*w,1.2,-((Math.floor(k/cols)+.5)/rows-.5)*h);
-        else flame.position.set((k%3-.9)*.7,1.2+Math.floor(k/3)*.3,(k%2-.5)*.8);group.add(flame);}
-      group.userData.stage=stage;flames.push(group);root.add(group);
-    }
-    if(data.fire.volume) {
-      const volume=data.fire.volume,geo=new THREE.PlaneGeometry(5,2);volumeAlpha=new THREE.InstancedBufferAttribute(new Float32Array(volume.voxels.length),1);geo.setAttribute('instanceAlpha',volumeAlpha);
-      volumeMesh=new THREE.InstancedMesh(geo,alphaMaterial(true),volume.voxels.length);const voxel=new THREE.Object3D();
-      volume.voxels.forEach((p,i)=>{const lo=smokeHeight(Math.max(0,p.z-.5)),hi=smokeHeight(p.z+.5);voxel.position.set(p.x,(lo+hi)/2,-p.y);voxel.scale.set(1,hi-lo,1);voxel.updateMatrix();volumeMesh.setMatrixAt(i,voxel.matrix);volumeMesh.setColorAt(i,new THREE.Color('#52565e'));});root.add(volumeMesh);
-    }
-  }
+  buildFire();
   const scenarioKey=data.scenario_hash||data.scenario?.id||'default';
   lastSelected=null;if(cameraScenarioKey!==scenarioKey){cameraScenarioKey=scenarioKey;fit();}else{controls.update();}api.update(data,state.time,state.selected);
 }
@@ -451,9 +456,16 @@ api.init = result => {
     } catch(error) {setStatus('3D 지도를 열 수 없습니다: WebGL 렌더러 초기화에 실패했습니다. ('+(error?.message||'원인 불명')+')',true);console.warn(error);return;}
   }
   try {
-    data=result;resize();rebuild();clearStatus();
+    data=result;
+    const nextKey=`${result.scenario_hash||result.scenario?.id||'default'}:${result.agents.map(a=>a.agent_id).join(',')}`;
+    if(root&&builtSceneKey===nextKey){
+      buildFire();lastSelected=null;controls.update();api.update(data,state.time,state.selected);
+    }else{
+      resize();rebuild();builtSceneKey=nextKey;
+    }
+    clearStatus();
   } catch(error) {
-    api.ready=false;
+    api.ready=false;builtSceneKey=null;
     setStatus('3D 역사 구조를 구성하지 못했습니다: '+(error?.message||'도면 데이터를 확인해 주세요.'),true);
     console.warn(error);
   }
