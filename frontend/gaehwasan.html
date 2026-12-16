@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>개화산역 · 페르소나 대피 시뮬레이션</title>
-  <link rel="stylesheet" href="/gaehwasan.css?v=20261109-alignment-1">
+  <link rel="stylesheet" href="/gaehwasan.css?v=20261216-3d-only-1">
   <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
+  <link rel="modulepreload" href="/vendor/three/three.module.js">
+  <link rel="modulepreload" href="/vendor/three/OrbitControls.js">
 </head>
 <body data-station="gaehwasan">
   <main class="editor-shell">
@@ -29,7 +31,7 @@
     </aside>
     <section class="map-panel" aria-label="대피 시뮬레이션 뷰포트">
       <div class="map-header"><strong>개화산역 대피 시뮬레이션</strong><div class="legend"><span class="legend-item"><span class="dot moving"></span>이동</span><span class="legend-item"><span class="dot overtaking"></span>추월</span><span class="legend-item"><span class="dot slowed"></span>정지·서행·양보</span><span class="legend-item"><span class="dot visibility-blocked"></span>시야 차단</span><span class="legend-item"><span class="dot" style="background:#b91c1c"></span>가스 대피 불능</span></div></div>
-      <div class="map-viewport"><div id="map3d" role="group" aria-label="개화산역 입체 지도. 사람을 클릭하면 선택하고 따라갑니다."></div><svg id="map" viewBox="0 0 1100 1050" role="group" aria-label="승강장과 대합실, 계단을 연결한 역사 지도"></svg><div class="world-overview"><svg id="stationMiniMap" viewBox="0 0 1100 1050" role="img" aria-label="전체 역사와 현재 카메라 위치"></svg></div><div class="map-tools"><button id="zoomFit" aria-label="처음 시점으로 돌아가기">처음 시점 ↺</button></div></div>
+      <div class="map-viewport"><div id="map3d" role="group" aria-label="개화산역 입체 지도. 사람을 클릭하면 선택하고 따라갑니다."><div id="map3dStatus" class="map3d-status" role="status">입체 지도를 불러오는 중입니다.</div></div><div class="map-tools"><button id="zoomFit" aria-label="처음 시점으로 돌아가기">처음 시점 ↺</button></div></div>
       <div class="playback"><button id="play" disabled aria-label="재생">▶</button><button id="reset" disabled aria-label="처음으로">↺</button><time id="clock">0.0초</time><input id="time" type="range" aria-label="재생 시각" min="0" max="270" step="any" value="0" disabled><span id="endTime">—</span><select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option><option value="10">10×</option></select></div>
       <div class="live-stats" id="liveStats"><span>대피 전 <b>—명</b></span><span>대피중 <b>—명</b></span><span>대피 완료 <b>—명</b></span><span>대피 불능 <b>—명</b></span></div>
     </section>
@@ -39,6 +41,6 @@
       </div>
     </aside>
   </main>
-  <script src="/gaehwasan.js?v=20261104-facility-names-2"></script><script src="/private_inspector.js?v=20261109-history-open-1"></script><script src="/station_viewer.js?v=20261104-history-fit-1"></script><script type="module" src="/gaehwasan3d.js?v=20261104-facility-names-2"></script>
+  <script src="/gaehwasan.js?v=20261216-3d-only-1"></script><script src="/private_inspector.js?v=20261109-history-open-1"></script><script src="/station_viewer.js?v=20261216-3d-only-1"></script><script type="module" id="station3dScript" src="/gaehwasan3d.js?v=20261216-3d-only-1"></script>
 </body>
 </html>

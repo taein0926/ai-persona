@@ -168,7 +168,7 @@ function select(id) {
 }
 let selectedRouteFrame=null;
 function drawSelectedRoute() {
-  if(window.station3D?.ready)return;
+  if(!$('selectedRoute')||window.station3D?.ready)return;
   const agent=state.data.agents.find(a=>a.agent_id===state.selected);if(!agent)return;
   if(selectedRouteFrame?.agent===agent&&selectedRouteFrame.time===state.time)return;
   selectedRouteFrame={agent,time:state.time};
@@ -236,12 +236,14 @@ function draw() {
       const i = grouped[key] || 0; grouped[key] = i + 1;
       dx = (i % 5 - 2) * 21; dy = -Math.floor(i / 5) * 23;
     }
-    g.setAttribute('transform', `translate(${p.pos.x + dx},${p.pos.y + dy})`);
-    const circle = g.querySelector('circle'); circle.setAttribute('fill', agentVisual(agent).color);
-    if(state.data.scenario.drawing){const visual=agentVisual(agent);circle.setAttribute('fill',visual.color);const dot=document.querySelector(`.persona-list button[data-id="${agent.agent_id}"] .agent-status-dot`);if(dot)dot.style.background=visual.color;}
-    circle.setAttribute('stroke', state.selected === agent.agent_id ? '#ffffff' : '#102127');
-    circle.setAttribute('stroke-width', state.selected === agent.agent_id ? 3 : 2);
-    g.setAttribute('aria-label', `페르소나 ${agent.agent_id}, ${labels[p.status]}`);
+    if(g){
+      g.setAttribute('transform', `translate(${p.pos.x + dx},${p.pos.y + dy})`);
+      const circle = g.querySelector('circle'); circle.setAttribute('fill', agentVisual(agent).color);
+      circle.setAttribute('stroke', state.selected === agent.agent_id ? '#ffffff' : '#102127');
+      circle.setAttribute('stroke-width', state.selected === agent.agent_id ? 3 : 2);
+      g.setAttribute('aria-label', `페르소나 ${agent.agent_id}, ${labels[p.status]}`);
+    }
+    if(state.data.scenario.drawing){const visual=agentVisual(agent);const dot=document.querySelector(`.persona-list button[data-id="${agent.agent_id}"] .agent-status-dot`);if(dot)dot.style.background=visual.color;}
   }
   for (const [id, count] of Object.entries(stairCounts)) if($(`live-${id}`)) $(`live-${id}`).textContent = `대기 ${count.queueing} · 이동 ${count.on_stairs}`;
   $('clock').textContent = `${state.time.toFixed(1)}초`; $('time').value = state.time;
@@ -590,4 +592,33 @@ async function followPendingResult() {
   }catch(error){ /* 일시적인 파일·연결 전환 중에는 현재 화면을 보존한다. */ }
   setTimeout(followPendingResult,5000);
 }
+function showMap3DNotice(text, isError = false) {
+  const el3d = $('map3dStatus');
+  if (!el3d) return;
+  if (el3d.classList.contains('error') && !isError) return;
+  el3d.textContent = text;
+  el3d.classList.toggle('error', isError);
+  el3d.hidden = false;
+}
+function monitorMap3DLoading() {
+  const probe = document.createElement('canvas');
+  if (!probe.getContext('webgl2') && !probe.getContext('webgl')) {
+    showMap3DNotice('3D 지도를 표시할 수 없습니다: 브라우저에서 WebGL 그래픽 가속이 꺼져 있거나 지원되지 않습니다. 브라우저 설정에서 하드웨어 가속을 켠 뒤 새로고침해 주세요.', true);
+    return;
+  }
+  if (typeof HTMLScriptElement.supports === 'function' && !HTMLScriptElement.supports('importmap')) {
+    showMap3DNotice('3D 지도를 표시할 수 없습니다: 현재 브라우저가 importmap 기능을 지원하지 않습니다. 최신 브라우저로 접속해 주세요.', true);
+    return;
+  }
+  const modScript = $('station3dScript') || document.querySelector('script[src*="gaehwasan3d.js"]');
+  modScript?.addEventListener('error', () => {
+    showMap3DNotice('3D 지도를 불러오지 못했습니다: 3D 엔진 스크립트(/gaehwasan3d.js 또는 Three.js) 다운로드에 실패했습니다. 네트워크 연결을 확인한 뒤 새로고침해 주세요.', true);
+  });
+  setTimeout(() => {
+    if (!window.station3D && !$('map3dStatus')?.classList.contains('error')) {
+      showMap3DNotice('3D 지도를 불러오지 못했습니다: 3D 엔진 스크립트 응답이 지연되거나 차단되었습니다. 네트워크 상태·방화벽·확장 프로그램을 확인해 주세요.', true);
+    }
+  }, 12000);
+}
+monitorMap3DLoading();
 load().then(followPendingResult);

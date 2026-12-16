@@ -4,7 +4,24 @@ import {OrbitControls} from '/vendor/three/OrbitControls.js';
 // Only the view is three-dimensional. Trajectories, stair travel times and FDS
 // samples come from the existing simulation without changing their coordinates.
 const host = document.getElementById('map3d');
-const api = {ready:false};
+const statusEl = document.getElementById('map3dStatus');
+const api = {ready:false,error:null};
+function setStatus(text, isError=false) {
+  if(!statusEl)return;
+  statusEl.textContent=text;
+  statusEl.classList.toggle('error',isError);
+  statusEl.hidden=false;
+  if(isError)api.error=text;
+}
+function clearStatus() {
+  if(!statusEl)return;
+  statusEl.hidden=true;
+  statusEl.classList.remove('error');
+}
+function hasWebGL() {
+  const probe=document.createElement('canvas');
+  return !!(probe.getContext('webgl2')||probe.getContext('webgl'));
+}
 window.station3D = api;
 let renderer, scene, floorDepthScene, floorDepthRoot, structureScene, structureRoot, camera, controls, root, data, people=new Map(), paths=new Map();
 const separation=2.5;
@@ -407,9 +424,15 @@ function rebuild() {
 }
 api.init = result => {
   if(!renderer) {
+    if(!hasWebGL()) {
+      setStatus('3D 지도를 표시할 수 없습니다: 브라우저에서 WebGL 그래픽 가속이 꺼져 있거나 지원되지 않습니다. 브라우저 설정에서 하드웨어 가속을 켠 뒤 새로고침해 주세요.',true);
+      return;
+    }
     try {
       renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.autoClear=false;renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.setClearColor(0xeef1f1);
       renderer.domElement.setAttribute('aria-label','개화산역 입체 안내도. 마우스로 회전하고 확대할 수 있습니다.');host.append(renderer.domElement);
+      renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();api.ready=false;setStatus('3D 그래픽 연결이 중단되었습니다(WebGL 컨텍스트 손실). 그래픽 메모리 부족이나 절전 전환 때문일 수 있습니다. 페이지를 새로고침해 주세요.',true);});
+      renderer.domElement.addEventListener('webglcontextrestored',()=>{clearStatus();if(data){api.ready=true;resize();render();}});
       scene=new THREE.Scene();floorDepthScene=new THREE.Scene();structureScene=new THREE.Scene();selectionScene=new THREE.Scene();labelScene=new THREE.Scene();const ambient=new THREE.HemisphereLight(0xffffff,0x98a6b3,1.3);scene.add(ambient);const light=new THREE.DirectionalLight(0xffffff,1.5);light.position.set(-30,100,80);scene.add(light);structureScene.add(ambient.clone(),light.clone());
       camera=new THREE.OrthographicCamera(-100,100,60,-60,.1,1200);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=false;controls.minPolarAngle=.15;controls.maxPolarAngle=Math.PI*.48;controls.minZoom=.5;controls.maxZoom=12;
       controls.addEventListener('change',render);controls.addEventListener('start',()=>{stationView.follow=false;api.update(data,state.time,state.selected);});
@@ -425,9 +448,15 @@ api.init = result => {
       });
       new ResizeObserver(resize).observe(host);api.ready=true;document.querySelector('.map-viewport').classList.add('has-3d');
       document.getElementById('smokeOpacity').oninput=e=>{volumeOpacity=+e.target.value;document.getElementById('smokeOpacityValue').textContent=`${Math.round(volumeOpacity*100)}%`;fireKey='';api.update(data,state.time,state.selected);};
-    } catch(error) {host.textContent='입체 화면을 열 수 없어 평면 지도를 표시합니다.';console.warn(error);return;}
+    } catch(error) {setStatus('3D 지도를 열 수 없습니다: WebGL 렌더러 초기화에 실패했습니다. ('+(error?.message||'원인 불명')+')',true);console.warn(error);return;}
   }
-  data=result;resize();rebuild();
+  try {
+    data=result;resize();rebuild();clearStatus();
+  } catch(error) {
+    api.ready=false;
+    setStatus('3D 역사 구조를 구성하지 못했습니다: '+(error?.message||'도면 데이터를 확인해 주세요.'),true);
+    console.warn(error);
+  }
 };
 api.fit=()=>{fit();api.update(data,state.time,state.selected);};
 api.zoom=factor=>{camera.zoom=THREE.MathUtils.clamp(camera.zoom*factor,.5,12);camera.updateProjectionMatrix();render();};
