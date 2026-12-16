@@ -13,7 +13,7 @@ let facilityTarget=null;
 let volumeOpacity=1;
 // 승강장을 수평으로 두고 계단·출구가 위에 보이는 공통 시작 시점.
 const HOME_VIEW={target:[107.4,19,-21],offset:[-10,24,-145],zoom:1.94};
-let floors=[], fireMesh, fireColors, volumeMesh, volumeAlpha, fireKey='', selectedLabel, selectedRoute, lastSelected, overview=true, flames=[];
+let floors=[], fireMesh, fireColors, volumeMesh, volumeAlpha, fireKey='', selectedLabel, selectedRoute, lastSelected, overview=true, flames=[], cameraScenarioKey=null;
 const v = p => new THREE.Vector3(p.x, elevation(p.floor), -p.y);
 const elevation = id => (data.scenario.floors.find(f=>f.id===id)?.elevation_m ?? 8)*separation;
 const palette={pre_moving:0xcaa342,walking:0x168b74,waiting:0xb33e88,queueing:0xdd8620,on_stairs:0x3166c5,incapacitated:0xb91c1c};
@@ -402,7 +402,8 @@ function rebuild() {
       volume.voxels.forEach((p,i)=>{const lo=smokeHeight(Math.max(0,p.z-.5)),hi=smokeHeight(p.z+.5);voxel.position.set(p.x,(lo+hi)/2,-p.y);voxel.scale.set(1,hi-lo,1);voxel.updateMatrix();volumeMesh.setMatrixAt(i,voxel.matrix);volumeMesh.setColorAt(i,new THREE.Color('#52565e'));});root.add(volumeMesh);
     }
   }
-  lastSelected=null;fit();api.update(data,state.time,state.selected);
+  const scenarioKey=data.scenario_hash||data.scenario?.id||'default';
+  lastSelected=null;if(cameraScenarioKey!==scenarioKey){cameraScenarioKey=scenarioKey;fit();}else{controls.update();}api.update(data,state.time,state.selected);
 }
 api.init = result => {
   if(!renderer) {

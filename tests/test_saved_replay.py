@@ -148,12 +148,71 @@ def test_status_and_compact_replay_avoid_409_and_cache_projected_gzip(saved_repl
         assert status.status_code == 200 and status.json() == {'mode': 'replay'}
         first = client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'})
         second = client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'})
-        assert first.status_code == 200 and second.status_code == 200
+        scene = client.get('/api/gaehwasan/scene', headers={'Accept-Encoding': 'gzip'})
+        assert first.status_code == 200 and second.status_code == 200 and scene.status_code == 200
         payload = second.json()
         assert 'known_map' not in payload['agents'][0]
         assert len(payload['agents'][0]['observations']) == 1
         assert payload['agents'][0]['people_observations'][0]['people_count'] == 2
         assert payload['artifact_status']['mode'] == 'stored_replay'
+        scene_payload = scene.json()
+        assert scene_payload['artifact_status']['preview_only'] is True
+        assert scene_payload['preview_summary'] == result['summary']
+        assert scene_payload['agents'][0]['segments'] == []
+        assert scene_payload['fire']['enabled'] is False
+
+
+def test_compact_caches_skip_full_parse_until_files_change(saved_replay, monkeypatch):
+    module, artifact, activation, _, _, _ = saved_replay
+    with TestClient(module.app) as client:
+        assert client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'}).status_code == 200
+        module._JSON_FILES.clear()
+
+        orig_read = module._read_json
+
+        def forbid_large_parse(path):
+            if path == artifact:
+                pytest.fail('캐시 적중 시 전체 results.json 파싱을 생략해야 합니다')
+            return json.loads(path.read_bytes())
+
+        monkeypatch.setattr(module, '_read_json', forbid_large_parse)
+        assert client.get('/api/gaehwasan/status').json() == {'mode': 'replay'}
+        assert client.get('/api/gaehwasan/scene', headers={'Accept-Encoding': 'gzip'}).status_code == 200
+        assert client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'}).status_code == 200
+
+        monkeypatch.setattr(module, '_read_json', orig_read)
+        module._JSON_FILES.clear()
+        activation.write_text('{', encoding='utf-8')
+        assert client.get('/api/gaehwasan/status').json() == {'mode': 'outdated'}
+        assert client.get('/api/gaehwasan/replay?compact=1', headers={'Accept-Encoding': 'gzip'}).status_code == 409
+
+        artifact.write_bytes(artifact.read_bytes() + b'\n')
+        assert client.get('/api/gaehwasan/scene', headers={'Accept-Encoding': 'gzip'}).status_code == 409
+
+
+def test_compress_segments_merges_collinear_motion_within_tolerance():
+    from persona_evac.visualization.app import _compress_segments
+
+    segments = [
+        {'start': 0.0, 'end': 0.05, 'status': 'walking', 'stair_id': None,
+         'from': {'floor': 'B2', 'x': 0.0, 'y': 0.0}, 'to': {'floor': 'B2', 'x': 0.05, 'y': 0.0}},
+        {'start': 0.05, 'end': 0.1, 'status': 'walking', 'stair_id': None,
+         'from': {'floor': 'B2', 'x': 0.05, 'y': 0.0}, 'to': {'floor': 'B2', 'x': 0.1, 'y': 0.0}},
+        {'start': 0.1, 'end': 0.15, 'status': 'walking', 'stair_id': None,
+         'from': {'floor': 'B2', 'x': 0.1, 'y': 0.0}, 'to': {'floor': 'B2', 'x': 0.15, 'y': 0.0}},
+        {'start': 0.15, 'end': 1.0, 'status': 'on_stairs', 'stair_id': 'A_W',
+         'from': {'floor': 'B2', 'x': 0.15, 'y': 0.0}, 'to': {'floor': 'B1', 'x': 0.15, 'y': 5.0},
+         'stair_motion': [[0.15, 0.0], [0.5, 0.41176], [1.0, 1.0]]},
+    ]
+    merged = _compress_segments(segments)
+    assert len(merged) == 2
+    assert merged[0] == {
+        'start': 0.0, 'end': 0.15, 'status': 'walking',
+        'from': {'floor': 'B2', 'x': 0.0, 'y': 0.0},
+        'to': {'floor': 'B2', 'x': 0.15, 'y': 0.0},
+    }
+    assert merged[1]['stair_id'] == 'A_W'
+    assert merged[1]['stair_motion'][0] == [0.15, 0.0] and merged[1]['stair_motion'][-1] == [1.0, 1.0]
 
 
 def test_concurrent_result_update_returns_retry_instead_of_mixed_snapshot(saved_replay, monkeypatch):

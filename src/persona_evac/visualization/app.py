@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import gzip
 import os
 import json
 import hashlib
+import math
 import re
 import threading
 from collections import OrderedDict
@@ -172,15 +174,171 @@ def _pick(value: dict, names: tuple[str, ...]) -> dict:
     return {name: value[name] for name in names if name in value}
 
 
+_COMPACT_CACHE_SCHEMA = 'compact-v2'
+
+
+def _round_num(value, digits: int = 3):
+    if isinstance(value, bool) or not isinstance(value, float):
+        return value
+    rounded = round(value, digits)
+    return 0.0 if rounded == 0 else rounded
+
+
+def _round_point(point: dict, digits: int = 3) -> dict:
+    out = {}
+    if 'floor' in point:
+        out['floor'] = point['floor']
+    for key, value in point.items():
+        if key != 'floor':
+            out[key] = _round_num(value, digits)
+    return out
+
+
+def _simplify_motion_samples(samples: list, tol: float, dims: int) -> list:
+    if len(samples) <= 2:
+        return [[_round_num(v, 3 if i != 1 or dims != 1 else 4) for i, v in enumerate(row)] for row in samples]
+    kept = []
+    anchor = samples[0]
+    candidate = samples[1]
+    interior = []
+    for point in samples[2:]:
+        dt = point[0] - anchor[0]
+        valid = dt > 0
+        if valid:
+            for row in interior + [candidate]:
+                u = (row[0] - anchor[0]) / dt
+                sq = 0.0
+                for k in range(1, 1 + dims):
+                    interp = anchor[k] + (point[k] - anchor[k]) * u
+                    diff = interp - row[k]
+                    sq += diff * diff
+                if math.sqrt(sq) > tol:
+                    valid = False
+                    break
+        if valid:
+            interior.append(candidate)
+            candidate = point
+        else:
+            kept.append(anchor)
+            anchor = candidate
+            candidate = point
+            interior = []
+    kept.append(anchor)
+    kept.append(candidate)
+    coord_digits = 4 if dims == 1 else 3
+    return [[_round_num(row[0], 3), *(_round_num(v, coord_digits) for v in row[1:])] for row in kept]
+
+
+def _compact_segment(segment: dict) -> dict:
+    out = {
+        'start': _round_num(segment['start'], 3),
+        'end': _round_num(segment['end'], 3),
+        'status': segment['status'],
+        'from': _round_point(segment['from'], 3),
+        'to': _round_point(segment['to'], 3),
+    }
+    if segment.get('stair_id') is not None:
+        out['stair_id'] = segment['stair_id']
+    if segment.get('stair_lane') is not None:
+        out['stair_lane'] = segment['stair_lane']
+    if segment.get('native_motion'):
+        out['native_motion'] = _simplify_motion_samples(segment['native_motion'], 0.02, 3)
+    if segment.get('stair_motion'):
+        out['stair_motion'] = _simplify_motion_samples(segment['stair_motion'], 0.002, 1)
+    return out
+
+
+def _compress_segments(segments: list[dict], tol: float = 0.03) -> list[dict]:
+    """연속된 등속 직선 이동 구간을 허용 오차(3cm) 내에서 병합한다."""
+    if len(segments) <= 1:
+        return [_compact_segment(s) for s in segments]
+    merged = []
+    cur = None
+    interior = []
+    for s in segments:
+        if s.get('stair_motion') or s.get('native_motion') or s.get('stair_id') is not None or s.get('status') == 'on_stairs':
+            if cur is not None:
+                merged.append(cur)
+                cur = None
+                interior = []
+            merged.append(_compact_segment(s))
+            continue
+        if cur is None:
+            cur = _compact_segment(s)
+            interior = []
+            continue
+        sf, st = s['from'], s['to']
+        cf, ct = cur['from'], cur['to']
+        can = (
+            s['status'] == cur['status']
+            and sf.get('floor') == ct.get('floor') == cf.get('floor') == st.get('floor')
+            and abs(s['start'] - cur['end']) <= 1e-4
+            and math.hypot(sf.get('x', 0.0) - ct.get('x', 0.0), sf.get('y', 0.0) - ct.get('y', 0.0)) <= 0.005
+        )
+        if can and s['status'] == 'walking':
+            sp_prev = math.hypot(ct.get('x', 0.0) - cf.get('x', 0.0), ct.get('y', 0.0) - cf.get('y', 0.0)) / max(1e-3, cur['end'] - cur['start'])
+            sp_new = math.hypot(st.get('x', 0.0) - sf.get('x', 0.0), st.get('y', 0.0) - sf.get('y', 0.0)) / max(1e-3, s['end'] - s['start'])
+            if (sp_prev < 0.25) != (sp_new < 0.25):
+                can = False
+        if can:
+            new_end = _round_num(s['end'], 3)
+            new_to = _round_point(st, 3)
+            total_dt = new_end - cur['start']
+            if total_dt <= 0:
+                can = False
+            else:
+                x0, y0 = cf.get('x', 0.0), cf.get('y', 0.0)
+                nx, ny = new_to.get('x', 0.0), new_to.get('y', 0.0)
+                for mt, mx, my in interior + [(cur['end'], ct.get('x', 0.0), ct.get('y', 0.0))]:
+                    u = (mt - cur['start']) / total_dt
+                    if math.hypot(x0 + (nx - x0) * u - mx, y0 + (ny - y0) * u - my) > tol:
+                        can = False
+                        break
+        if can:
+            interior.append((cur['end'], ct.get('x', 0.0), ct.get('y', 0.0)))
+            cur['end'] = _round_num(s['end'], 3)
+            cur['to'] = _round_point(st, 3)
+        else:
+            merged.append(cur)
+            cur = _compact_segment(s)
+            interior = []
+    if cur is not None:
+        merged.append(cur)
+    return merged
+
+
+def _compact_fire(fire: dict) -> dict:
+    if not isinstance(fire, dict) or not fire.get('enabled'):
+        return fire
+    out = _pick(fire, ('enabled', 'notice', 'metadata', 'cells'))
+    if 'frames' in fire:
+        out['frames'] = [
+            {
+                'time_s': _round_num(frame['time_s'], 3),
+                **({'k': [_round_num(v, 3) for v in frame['k']]} if 'k' in frame else {}),
+                **({'temperature_c': [_round_num(v, 2) for v in frame['temperature_c']]} if 'temperature_c' in frame else {}),
+            }
+            for frame in fire['frames']
+        ]
+    if isinstance(fire.get('volume'), dict):
+        vol = dict(fire['volume'])
+        if 'frames' in vol:
+            vol['frames'] = [
+                {'time_s': _round_num(frame['time_s'], 3), 'k': [_round_num(v, 3) for v in frame['k']]}
+                for frame in vol['frames']
+            ]
+        out['volume'] = vol
+    return out
+
+
 def _project_compact_replay(source: dict, artifact_status: dict) -> dict:
     """화면 재생에 필요한 항목만 추려 페이로드 크기와 브라우저 파싱 비용을 줄인다."""
     obs_fields = ('id', 'time_s', 'kind', 'landmark_id', 'to_floor', 'floor', 'perceived', 'area', 'polygons')
     agent_fields = (
-        'agent_id', 'persona', 'mapping', 'pre_movement_s', 'desired_speed_mps', 'spawn', 'segments',
-        'evacuation_time_s', 'exit_id', 'fed', 'incapacitated_at_s', 'gas_exposure_history',
+        'agent_id', 'persona', 'mapping', 'pre_movement_s', 'desired_speed_mps', 'spawn',
+        'evacuation_time_s', 'exit_id', 'fed', 'incapacitated_at_s',
         'visibility_blocked_history', 'experimental_profile', 'familiarity', 'initial_knowledge',
-        'personal_knowledge', 'observations', 'people_observations', 'classification_pending',
-        'noncompletion_cause',
+        'personal_knowledge', 'classification_pending', 'noncompletion_cause',
     )
     decision_fields = (
         'agent_id', 'time_s', 'priority', 'requested_movement', 'raw_model_choice',
@@ -189,11 +347,72 @@ def _project_compact_replay(source: dict, artifact_status: dict) -> dict:
     )
     data = _pick(source, (
         'schema_version', 'scenario', 'backend', 'backend_notice', 'scenario_hash', 'summary',
-        'replay_duration_s', 'fire', 'agent_policy', 'movement_diagnostics', 'navigation_updates',
+        'replay_duration_s', 'agent_policy', 'movement_diagnostics', 'navigation_updates',
         'input_config_sha256', 'implementation_sha256', 'termination', 'computation', 'noncompletion',
         'performance',
     ))
+    if 'fire' in source:
+        data['fire'] = _compact_fire(source['fire'])
     data['behavior'] = _pick(source.get('behavior', {}), ('mode', 'model', 'provider', 'fallback_count'))
+    data['agents'] = []
+    for original in source.get('agents', []):
+        agent = _pick(original, agent_fields)
+        agent['segments'] = _compress_segments(original.get('segments', []))
+        agent['initial_knowledge'] = {
+            key: _pick(value, ('to_floor',))
+            for key, value in original.get('initial_knowledge', {}).items()
+        }
+        agent['observations'] = [
+            {**_pick(row, obs_fields), 'time_s': _round_num(row['time_s'], 3)}
+            if 'time_s' in row else _pick(row, obs_fields)
+            for row in original.get('observations', [])
+            if row.get('kind') in {'landmark_seen', 'connection_learned', 'local_hazard', 'fire_area_seen'}
+        ]
+        agent['people_observations'] = [
+            {'time_s': _round_num(row['time_s'], 3), 'floor': row['floor'], 'people_count': len(row['people'])}
+            if 'floor' in row else {'time_s': _round_num(row['time_s'], 3), 'people_count': len(row['people'])}
+            for row in original.get('people_observations', [])
+        ]
+        if 'gas_exposure_history' in original:
+            agent['gas_exposure_history'] = [
+                {
+                    **row,
+                    **({'time_s': _round_num(row['time_s'], 3)} if 'time_s' in row else {}),
+                    **({'fed': _round_num(row['fed'], 4)} if 'fed' in row else {}),
+                }
+                for row in original['gas_exposure_history']
+            ]
+        data['agents'].append(agent)
+    data['decisions'] = [_pick(row, decision_fields) for row in source.get('decisions', [])]
+    if 'hazard_history' in source:
+        data['hazard_history'] = [
+            {
+                **_pick(row, ('agent_id', 'time_s', 'floor', 'stair_id', 'extinction_per_m', 'fed')),
+                **({'time_s': _round_num(row['time_s'], 3)} if 'time_s' in row else {}),
+                **({'extinction_per_m': _round_num(row['extinction_per_m'], 3)} if 'extinction_per_m' in row else {}),
+                **({'fed': _round_num(row['fed'], 4)} if 'fed' in row else {}),
+            }
+            for row in source.get('hazard_history', [])
+        ]
+    data['artifact_status'] = artifact_status
+    return data
+
+
+def _project_scene_preview(source: dict, artifact_status: dict) -> dict:
+    """첫 화면용 역사 도면·요약·기본 인원 목록만 추려 즉시 렌더링한다."""
+    agent_fields = (
+        'agent_id', 'persona', 'mapping', 'pre_movement_s', 'desired_speed_mps', 'spawn',
+        'experimental_profile', 'familiarity', 'classification_pending',
+    )
+    data = _pick(source, (
+        'schema_version', 'scenario', 'backend', 'backend_notice', 'scenario_hash',
+        'replay_duration_s', 'agent_policy', 'input_config_sha256', 'implementation_sha256',
+        'termination', 'computation', 'noncompletion', 'performance',
+    ))
+    data['preview_summary'] = source.get('summary')
+    data['behavior'] = _pick(source.get('behavior', {}), ('mode', 'model', 'provider', 'fallback_count'))
+    fire = source.get('fire')
+    data['fire'] = {'enabled': False, 'metadata': fire.get('metadata')} if isinstance(fire, dict) and fire.get('enabled') else {'enabled': False}
     data['agents'] = []
     for original in source.get('agents', []):
         agent = _pick(original, agent_fields)
@@ -201,23 +420,110 @@ def _project_compact_replay(source: dict, artifact_status: dict) -> dict:
             key: _pick(value, ('to_floor',))
             for key, value in original.get('initial_knowledge', {}).items()
         }
-        agent['observations'] = [
-            _pick(row, obs_fields) for row in original.get('observations', [])
-            if row.get('kind') in {'landmark_seen', 'connection_learned', 'local_hazard', 'fire_area_seen'}
-        ]
-        agent['people_observations'] = [
-            {**_pick(row, ('time_s', 'floor')), 'people_count': len(row['people'])}
-            for row in original.get('people_observations', [])
-        ]
+        agent['segments'] = []
         data['agents'].append(agent)
-    data['decisions'] = [_pick(row, decision_fields) for row in source.get('decisions', [])]
-    if 'hazard_history' in source:
-        data['hazard_history'] = [
-            _pick(row, ('agent_id', 'time_s', 'floor', 'stair_id', 'extinction_per_m', 'fed'))
-            for row in source.get('hazard_history', [])
-        ]
-    data['artifact_status'] = artifact_status
+    data['decisions'] = []
+    data['artifact_status'] = {**artifact_status, 'preview_only': True}
     return data
+
+
+def _gaehwasan_config_path_for_result(result: dict) -> Path:
+    count = result.get('summary', {}).get('count', len(result.get('agents', [])))
+    return _station_input_paths(count)[1] if count > 100 else ROOT / 'configs/scenarios/gaehwasan.json'
+
+
+def _read_small_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_bytes()) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_atomic_bytes(path: Path, payload: bytes):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f'.{uuid4().hex}.tmp')
+    tmp.write_bytes(payload)
+    tmp.replace(path)
+
+
+def _cached_replay_meta(artifact: Path) -> dict | None:
+    meta = _read_small_json(OUTPUT / 'runtime/replay_compact.meta.json')
+    if not isinstance(meta, dict) or meta.get('schema') != _COMPACT_CACHE_SCHEMA:
+        return None
+    if meta.get('artifact_version') != list(_file_version(artifact)):
+        return None
+    if meta.get('code_signature') != _station_signature():
+        return None
+    config_path = meta.get('config_path')
+    if not config_path or meta.get('config_version') != list(_file_version(Path(config_path))):
+        return None
+    activation = _read_small_json(OUTPUT / 'gaehwasan/private_verification/activation.json')
+    status = meta.get('artifact_status', {})
+    if (not isinstance(activation, dict)
+            or activation.get('artifact_sha256') != status.get('artifact_sha256')
+            or not meta.get('result_implementation_sha256')
+            or activation.get('implementation_sha256') != meta.get('result_implementation_sha256')):
+        return None
+    return meta
+
+
+def _verify_saved_replay_artifact():
+    artifact = OUTPUT / 'gaehwasan/results.json'
+    if not artifact.exists():
+        raise HTTPException(status_code=404, detail={
+            'code': 'station_result_missing', 'message': '재생할 저장 결과가 없습니다.'})
+    version = _file_version(artifact)
+    result = _read_json(artifact)
+    activation_path = OUTPUT / 'gaehwasan/private_verification/activation.json'
+    try:
+        activation = _read_json(activation_path)
+        with artifact.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    except (OSError, ValueError):
+        raise HTTPException(status_code=409, detail={
+            'code': 'station_replay_unverified', 'message': '저장 결과의 활성화 검증 기록을 확인할 수 없습니다.'}) from None
+    if version != _file_version(artifact):
+        raise HTTPException(status_code=503, detail='저장 결과가 갱신 중입니다. 잠시 후 다시 조회하세요.')
+    if (not isinstance(activation, dict) or not isinstance(result, dict)
+            or activation.get('artifact_sha256') != digest
+            or not result.get('implementation_sha256')
+            or activation.get('implementation_sha256') != result['implementation_sha256']):
+        raise HTTPException(status_code=409, detail={
+            'code': 'station_replay_unverified', 'message': '저장 결과와 활성화 검증 기록이 일치하지 않습니다.'})
+    scenario = result.get('scenario')
+    agents = result.get('agents')
+    summary = result.get('summary')
+    if (not isinstance(scenario, dict) or not scenario.get('floors')
+            or not isinstance(agents, list) or not agents
+            or not isinstance(summary, dict) or summary.get('count') != len(agents)):
+        raise HTTPException(status_code=422, detail={
+            'code': 'station_replay_incomplete', 'message': '저장 결과에 재생할 지도·인원·결과가 없습니다.'})
+    artifact_status = {
+        'mode': 'stored_replay', 'snapshot_verified': True, 'artifact_sha256': digest,
+        'implementation_matches': result['implementation_sha256'] == _station_signature(),
+        'config_matches': _result_config_matches(result),
+        'policy_matches': policy_matches(result), 'automatic_recomputation': False}
+    return artifact, version, result, artifact_status
+
+
+def _write_replay_meta(artifact: Path, version, result: dict, artifact_status: dict):
+    try:
+        config_path = _gaehwasan_config_path_for_result(result)
+        meta = {
+            'schema': _COMPACT_CACHE_SCHEMA,
+            'artifact_version': list(version),
+            'config_path': str(config_path),
+            'config_version': list(_file_version(config_path)),
+            'code_signature': _station_signature(),
+            'result_implementation_sha256': result.get('implementation_sha256'),
+            'artifact_status': artifact_status,
+        }
+        _write_atomic_bytes(
+            OUTPUT / 'runtime/replay_compact.meta.json',
+            json.dumps(meta, ensure_ascii=False).encode('utf-8'),
+        )
+    except (OSError, HTTPException):
+        pass
 
 
 @app.get('/api/gaehwasan/status')
@@ -226,95 +532,127 @@ def gaehwasan_status() -> dict:
     artifact = OUTPUT / 'gaehwasan/results.json'
     if not artifact.exists():
         return {'mode': 'setup'}
-    try:
-        result = _read_json(artifact)
-        if (_result_config_matches(result)
-                and result.get('implementation_sha256') == _station_signature()
-                and policy_matches(result)):
+    cached = _cached_replay_meta(artifact)
+    if cached is not None:
+        status = cached.get('artifact_status', {})
+        if status.get('implementation_matches') and status.get('config_matches') and status.get('policy_matches'):
             return {'mode': 'current'}
-        activation = _read_json(OUTPUT / 'gaehwasan/private_verification/activation.json')
+        return {'mode': 'replay'}
+    status_cache = _read_small_json(OUTPUT / 'runtime/station_status.meta.json')
+    if isinstance(status_cache, dict) and status_cache.get('artifact_version') == list(_file_version(artifact)):
+        try:
+            config_ok = status_cache.get('config_version') == list(_file_version(Path(status_cache.get('config_path', ''))))
+        except (OSError, TypeError):
+            config_ok = False
+        if config_ok and status_cache.get('code_signature') == _station_signature():
+            if status_cache.get('is_current'):
+                return {'mode': 'current'}
+            activation = _read_small_json(OUTPUT / 'gaehwasan/private_verification/activation.json')
+            if (isinstance(activation, dict)
+                    and activation.get('artifact_sha256') == status_cache.get('artifact_sha256')
+                    and status_cache.get('result_implementation_sha256')
+                    and activation.get('implementation_sha256') == status_cache.get('result_implementation_sha256')):
+                return {'mode': 'replay'}
+            return {'mode': 'outdated'}
+    try:
+        version = _file_version(artifact)
+        result = _read_json(artifact)
+        is_current = bool(
+            _result_config_matches(result)
+            and result.get('implementation_sha256') == _station_signature()
+            and policy_matches(result)
+        )
         with artifact.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        if (isinstance(activation, dict) and isinstance(result, dict)
-                and activation.get('artifact_sha256') == digest
-                and result.get('implementation_sha256')
-                and activation.get('implementation_sha256') == result['implementation_sha256']):
-            return {'mode': 'replay'}
+        mode = 'current' if is_current else 'outdated'
+        if not is_current:
+            activation = _read_json(OUTPUT / 'gaehwasan/private_verification/activation.json')
+            if (isinstance(activation, dict) and isinstance(result, dict)
+                    and activation.get('artifact_sha256') == digest
+                    and result.get('implementation_sha256')
+                    and activation.get('implementation_sha256') == result['implementation_sha256']):
+                mode = 'replay'
+        try:
+            cfg = _gaehwasan_config_path_for_result(result)
+            _write_atomic_bytes(
+                OUTPUT / 'runtime/station_status.meta.json',
+                json.dumps({
+                    'is_current': is_current,
+                    'artifact_version': list(version),
+                    'config_path': str(cfg),
+                    'config_version': list(_file_version(cfg)),
+                    'code_signature': _station_signature(),
+                    'artifact_sha256': digest,
+                    'result_implementation_sha256': result.get('implementation_sha256'),
+                }, ensure_ascii=False).encode('utf-8'),
+            )
+        except (OSError, HTTPException):
+            pass
+        return {'mode': mode}
     except (OSError, ValueError):
         pass
     return {'mode': 'outdated'}
 
 
-@app.get('/api/gaehwasan/replay')
-def gaehwasan_saved_replay(request: Request = None, compact: bool = False):
-    """활성화 당시 검증한 저장 결과만 읽는다. 현재 계산 조건으로 바꾸지 않는다."""
-    artifact = OUTPUT/'gaehwasan/results.json'
+@app.get('/api/gaehwasan/scene')
+def gaehwasan_saved_scene(request: Request = None):
+    """저장된 시뮬레이션의 역사 도면·기본 정보만 우선 반환한다."""
+    artifact = OUTPUT / 'gaehwasan/results.json'
     if not artifact.exists():
         raise HTTPException(status_code=404, detail={
-            'code':'station_result_missing','message':'재생할 저장 결과가 없습니다.'})
-    version = _file_version(artifact)
-    result = _read_json(artifact)
-    activation_path = OUTPUT/'gaehwasan/private_verification/activation.json'
-    try:
-        activation = _read_json(activation_path)
-        with artifact.open('rb') as stream:
-            digest = hashlib.file_digest(stream,'sha256').hexdigest()
-    except (OSError, ValueError):
-        raise HTTPException(status_code=409, detail={
-            'code':'station_replay_unverified','message':'저장 결과의 활성화 검증 기록을 확인할 수 없습니다.'}) from None
-    if version != _file_version(artifact):
-        raise HTTPException(status_code=503,detail='저장 결과가 갱신 중입니다. 잠시 후 다시 조회하세요.')
-    if (not isinstance(activation,dict) or not isinstance(result,dict)
-            or activation.get('artifact_sha256') != digest
-            or not result.get('implementation_sha256')
-            or activation.get('implementation_sha256') != result['implementation_sha256']):
-        raise HTTPException(status_code=409, detail={
-            'code':'station_replay_unverified','message':'저장 결과와 활성화 검증 기록이 일치하지 않습니다.'})
-    scenario = result.get('scenario')
-    agents = result.get('agents')
-    summary = result.get('summary')
-    if (not isinstance(scenario,dict) or not scenario.get('floors')
-            or not isinstance(agents,list) or not agents
-            or not isinstance(summary,dict) or summary.get('count') != len(agents)):
-        raise HTTPException(status_code=422, detail={
-            'code':'station_replay_incomplete','message':'저장 결과에 재생할 지도·인원·결과가 없습니다.'})
-    artifact_status = {
-        'mode':'stored_replay','snapshot_verified':True,'artifact_sha256':digest,
-        'implementation_matches':result['implementation_sha256'] == _station_signature(),
-        'config_matches':_result_config_matches(result),
-        'policy_matches':policy_matches(result),'automatic_recomputation':False}
-    if not compact:
-        return {**result,'artifact_status':artifact_status}
-    import gzip
-    cache_dir = OUTPUT / 'runtime'
-    gz_path = cache_dir / 'replay_compact.json.gz'
-    meta_path = cache_dir / 'replay_compact.meta.json'
+            'code': 'station_result_missing', 'message': '재생할 저장 결과가 없습니다.'})
     accepts_gzip = 'gzip' in (request.headers.get('accept-encoding', '').lower() if request else '')
-    if accepts_gzip and gz_path.is_file() and meta_path.is_file():
-        try:
-            meta = _read_json(meta_path)
-            if meta == artifact_status:
-                return FileResponse(gz_path, media_type='application/json',
-                                    headers={'Content-Encoding':'gzip','Vary':'Accept-Encoding'})
-        except (OSError, ValueError):
-            pass
-    projected = _project_compact_replay(result, artifact_status)
+    scene_gz = OUTPUT / 'runtime/scene_compact.json.gz'
+    if accepts_gzip and scene_gz.is_file() and _cached_replay_meta(artifact) is not None:
+        return FileResponse(scene_gz, media_type='application/json',
+                            headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
+    artifact, version, result, artifact_status = _verify_saved_replay_artifact()
+    projected = _project_scene_preview(result, artifact_status)
     if not accepts_gzip:
         return projected
     raw_bytes = json.dumps(projected, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     gz_bytes = gzip.compress(raw_bytes, compresslevel=6, mtime=0)
     try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        tmp_gz = gz_path.with_suffix(f'.{uuid4().hex}.tmp')
-        tmp_gz.write_bytes(gz_bytes)
-        tmp_gz.replace(gz_path)
-        tmp_meta = meta_path.with_suffix(f'.{uuid4().hex}.tmp')
-        tmp_meta.write_text(json.dumps(artifact_status, ensure_ascii=False), encoding='utf-8')
-        tmp_meta.replace(meta_path)
+        _write_atomic_bytes(scene_gz, gz_bytes)
+        _write_replay_meta(artifact, version, result, artifact_status)
     except OSError:
         pass
     return Response(content=gz_bytes, media_type='application/json',
-                    headers={'Content-Encoding':'gzip','Vary':'Accept-Encoding'})
+                    headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
+
+
+@app.get('/api/gaehwasan/replay')
+def gaehwasan_saved_replay(request: Request = None, compact: bool = False):
+    """활성화 당시 검증한 저장 결과만 읽는다. 현재 계산 조건으로 바꾸지 않는다."""
+    artifact = OUTPUT / 'gaehwasan/results.json'
+    if not artifact.exists():
+        raise HTTPException(status_code=404, detail={
+            'code': 'station_result_missing', 'message': '재생할 저장 결과가 없습니다.'})
+    accepts_gzip = 'gzip' in (request.headers.get('accept-encoding', '').lower() if request else '')
+    gz_path = OUTPUT / 'runtime/replay_compact.json.gz'
+    if compact and accepts_gzip and gz_path.is_file() and _cached_replay_meta(artifact) is not None:
+        return FileResponse(gz_path, media_type='application/json',
+                            headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
+    artifact, version, result, artifact_status = _verify_saved_replay_artifact()
+    if not compact:
+        return {**result, 'artifact_status': artifact_status}
+    projected = _project_compact_replay(result, artifact_status)
+    if not accepts_gzip:
+        return projected
+    raw_bytes = json.dumps(projected, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    gz_bytes = gzip.compress(raw_bytes, compresslevel=6, mtime=0)
+    scene_raw = json.dumps(
+        _project_scene_preview(result, artifact_status),
+        ensure_ascii=False, separators=(',', ':'), allow_nan=False,
+    ).encode('utf-8')
+    try:
+        _write_atomic_bytes(gz_path, gz_bytes)
+        _write_atomic_bytes(OUTPUT / 'runtime/scene_compact.json.gz', gzip.compress(scene_raw, compresslevel=6, mtime=0))
+        _write_replay_meta(artifact, version, result, artifact_status)
+    except OSError:
+        pass
+    return Response(content=gz_bytes, media_type='application/json',
+                    headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
 
 
 @app.get('/api/gaehwasan/history/{run_id}')
