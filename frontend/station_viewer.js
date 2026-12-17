@@ -457,13 +457,23 @@ function showResults(data) {
 async function submitSavedRun(payload){
   const send=body=>fetch('/api/gaehwasan/runs',{cache:'no-store',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const response=await send(payload);
-  if(response.status===422&&payload.behavior_mode==='gemma'){
-    const problem=await response.clone().json();
-    // 실행 중인 계산을 중단하지 않고 이전 API에만 호환 식별자로 연결한다.
-    if(Array.isArray(problem.detail)&&problem.detail.some(error=>error.type==='literal_error'&&error.loc?.at(-1)==='behavior_mode'&&error.input==='gemma'))
-      return send({...payload,behavior_mode:'qwen'});
+  if(response.status!==422)return response;
+  const problem=await response.clone().json();
+  if(!Array.isArray(problem.detail)||!problem.detail.length)return response;
+  const compatible={...payload};
+  // 요청 형식이 이전 API에서 거절됐을 때만 해당 필드를 당시 설정으로 바꾼다.
+  for(const error of problem.detail){
+    const field=error.loc?.at(-1);
+    if(error.type==='literal_error'&&field==='behavior_mode'&&error.input==='gemma')
+      compatible.behavior_mode='qwen';
+    else if(error.type==='literal_error'&&field==='profile_method'&&error.input==='full_persona_v4')
+      compatible.profile_method=payload.behavior_mode==='off'?'keyword_candidates':'full_persona';
+    else if(error.type==='extra_forbidden'&&['population_id','enable_overtaking'].includes(field))
+      delete compatible[field];
+    else
+      return response;
   }
-  return response;
+  return send(compatible);
 }
 async function waitForSavedRun(job,seconds){
   if(job.state==='completed'){

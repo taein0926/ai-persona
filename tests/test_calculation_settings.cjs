@@ -14,7 +14,8 @@ test('계단 앞 화재의 인원·시간·실제 화재 모드를 보낸다',()
   const payload=fixture();
   assert.equal(payload.scenario_id,'gaehwasan_stair_fire');assert.equal(payload.duration_s,500);
   assert.equal(payload.agent_count,200);assert.equal(payload.fire_mode,'fds');
-  assert.equal(payload.behavior_mode,'gemma');assert.equal(payload.profile_method,'full_persona');
+  assert.equal(payload.behavior_mode,'gemma');assert.equal(payload.profile_method,'full_persona_v4');
+  assert.equal(payload.population_id,'200_normal_evac');assert.equal(payload.enable_overtaking,true);
 });
 test('기본 화재와 화재 끄기를 구분한다',()=>{
   assert.equal(fixture('fds').scenario_id,'gaehwasan');
@@ -55,4 +56,17 @@ test('이전 API의 옵션 검증 거절만 호환 요청으로 다시 보낸다
   calls.length=0;rejected.clone=()=>({json:async()=>({detail:[{type:'greater_than_equal',loc:['body','agent_count'],input:0}]})});
   assert.equal(await context.submitSavedRun({behavior_mode:'gemma'}),rejected);
   assert.equal(calls.length,1);
+  calls.length=0;
+  rejected.clone=()=>({json:async()=>({detail:[
+    {type:'literal_error',loc:['body','profile_method'],input:'full_persona_v4'},
+    {type:'extra_forbidden',loc:['body','population_id'],input:'200_normal_evac'},
+    {type:'extra_forbidden',loc:['body','enable_overtaking'],input:true},
+  ]})});
+  const payload=fixture('fds');
+  assert.equal(await context.submitSavedRun(payload),response);
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1],{
+    stairs:[],behavior_mode:'gemma',profile_method:'full_persona',agent_count:200,
+    fire_mode:'fds',scenario_id:'gaehwasan',duration_s:500,
+  });
 });

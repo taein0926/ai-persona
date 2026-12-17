@@ -16,7 +16,7 @@
         <label for="agentCount">대피 인원</label><select id="agentCount"><option value="50">50명</option><option value="100">100명</option><option value="200" selected>200명</option></select>
         <label for="fireMode">화재 시나리오</label><select id="fireMode"><option value="fds">열차 화재</option><option value="stair_fire">계단 앞 화재</option><option value="off">화재 없음</option></select>
         <label for="durationSeconds">계산 시간</label><select id="durationSeconds" required><option value="240" selected>240초</option><option value="500">500초</option><option value="600">600초</option></select>
-        <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="gemma">Gemma 4 E4B (GPU)</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
+        <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="gemma">로컬 Gemma</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
       </form></section>
       <div id="message" role="status" aria-live="polite">불러오는 중</div>
       <section class="display-settings settings-block" aria-label="화면 표시"><div class="display-settings-body"><label for="fieldMode">표시 항목</label><select id="fieldMode"><option value="volume">입체 연기</option><option value="smoke">평면 연기</option><option value="temperature">온도</option><option value="none">숨기기</option></select><div id="smokeOpacityControls"><label for="smokeOpacity">연기 불투명도</label><input id="smokeOpacity" type="range" min="0" max="1" step="0.05" value="1"><output id="smokeOpacityValue" for="smokeOpacity">100%</output></div></div></section>
@@ -66,6 +66,6 @@
       <div id="analyticsTooltip" class="analytics-tooltip" hidden></div>
     </div>
   </dialog>
-  <script src="/gaehwasan.js?v=20261216-3d-only-1"></script><script src="/private_inspector.js?v=20261217-public-replay-1"></script><script src="/station_viewer.js?v=20261217-public-replay-1"></script><script type="module" id="station3dScript" src="/gaehwasan3d.js?v=20261216-3d-only-1"></script>
+  <script src="/gaehwasan.js?v=20261216-3d-only-1"></script><script src="/private_inspector.js?v=20261217-public-replay-1"></script><script src="/station_viewer.js?v=20261217-public-replay-2"></script><script type="module" id="station3dScript" src="/gaehwasan3d.js?v=20261216-3d-only-1"></script>
 </body>
 </html>
