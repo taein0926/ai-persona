@@ -37,8 +37,8 @@ jobs:
           node --check frontend/pages_replay.js
           node --check frontend/station_viewer.js
           node --check frontend/private_inspector.js
-      - name: 고정된 계산 결과로 정적 페이지 생성
-        run: python -m scripts.build_pages --from-runtime --output public --source-revision "$GITHUB_SHA"
+      - name: 현재 공개 재생 자료로 정적 페이지 생성
+        run: python -m scripts.build_pages --from-public-replay --output public --source-revision "$GITHUB_SHA"
       - name: 보안 검사 도구 다운로드 및 SHA-256 확인
         env:
           GITLEAKS_VERSION: '8.30.1'

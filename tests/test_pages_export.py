@@ -9,7 +9,8 @@ import zipfile
 
 import pytest
 
-from scripts.build_pages import ASSETS, FRONTEND_ASSETS, PUBLISHED_FILES, build, build_from_runtime, project_replay
+from scripts.build_pages import (ASSETS, FRONTEND_ASSETS, PUBLISHED_FILES, build, build_from_public_replay,
+                                 build_from_runtime, project_replay, replay_manifest)
 from scripts.check_pages_security import source_files, validate_public_files
 
 REPO=Path(__file__).resolve().parents[1]
@@ -136,7 +137,8 @@ def test_pinned_run_survives_display_changes_and_blocks_other_results(tmp_path):
     build(root,out,source,activation)
     assert json.loads((out/'build-info.json').read_text())['source_run_id']=='20261103T120134'
     html=(out/'index.html').read_text(encoding='utf8')
-    assert '200명' not in html and 'stair_fire' not in html and 'durationSeconds' not in html
+    assert '200명' not in html and 'stair_fire' not in html
+    assert '<select id="durationSeconds" required disabled><option value="600" selected>600초</option>' in html
     changed=recorded();changed['agents'][0]['segments'][0]['from']['x']=.5
     source.write_text(json.dumps(changed))
     activation.write_text(json.dumps({'activated':True,'artifact_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
@@ -144,3 +146,29 @@ def test_pinned_run_survives_display_changes_and_blocks_other_results(tmp_path):
     rejected=tmp_path/'rejected'
     with pytest.raises(ValueError,match='최종 보존 결과'):build(root,rejected,source,activation)
     assert not rejected.exists()
+
+
+def test_current_public_replay_uses_saved_run_settings_and_checks_payload(tmp_path):
+    root, _, _ = fixture(tmp_path)
+    bundle = root / 'runtime/pages'
+    bundle.mkdir(parents=True)
+    out = tmp_path / 'site'
+    data = recorded()
+    payload = json.dumps(data).encode()
+    compressed = gzip.compress(payload)
+    manifest = replay_manifest(compressed, payload, data['summary'], 'a' * 64, data['implementation_sha256'])
+    manifest.update(source_run_id='20261217T012308', fire_mode='fds', behavior_mode='gemma',
+                    requested_duration_s=240)
+    (bundle / 'replay.json.gz').write_bytes(compressed)
+    path = bundle / 'manifest.json'
+    path.write_text(json.dumps(manifest), encoding='utf-8')
+    build_from_public_replay(root, out, 'b' * 40)
+    assert (out / 'data/replay.json.gz').read_bytes() == compressed
+    assert json.loads((out / 'build-info.json').read_text())['source_run_id'] == '20261217T012308'
+    assert '<select id="durationSeconds" required disabled><option value="240" selected>240초</option>' in (
+        out / 'index.html').read_text(encoding='utf-8')
+    manifest['payload_sha256'] = '0' * 64
+    path.write_text(json.dumps(manifest), encoding='utf-8')
+    with pytest.raises(ValueError, match='해제 크기 또는 해시'):
+        build_from_public_replay(root, tmp_path / 'rejected')
+    assert not (tmp_path / 'rejected').exists()

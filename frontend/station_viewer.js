@@ -160,7 +160,7 @@ function select(id) {
   const agent = state.data.agents.find(a => a.agent_id === id);
   if (state.data.scenario.drawing) stationSelectAgent(agent);
   $('personTitle').textContent = agent.persona.occupation;
-  $('personDescription').textContent = `${agent.persona.age}세`;
+  $('personDescription').textContent = `${agent.persona.sex ? `${agent.persona.sex} · ` : ''}${agent.persona.age}세`;
   document.querySelectorAll('.persona-list button').forEach(b => b.classList.toggle('selected', +b.dataset.id === id));
   document.querySelectorAll('.persona-list button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.id===id)));
   if($('selectedAgentBadge'))$('selectedAgentBadge').textContent=`#${id}`;
@@ -358,6 +358,9 @@ function calculationSettings() {
   if(document.body.dataset.station==='gaehwasan'){
     settings.scenario_id=$('fireMode').value==='stair_fire'?'gaehwasan_stair_fire':'gaehwasan';
     settings.duration_s=Number($('durationSeconds').value);
+    settings.profile_method='full_persona_v4';
+    settings.population_id='200_normal_evac';
+    settings.enable_overtaking=true;
   }
   return settings;
 }
@@ -419,7 +422,7 @@ function showResults(data) {
   $('time').max = Math.ceil(duration * 10) / 10; $('endTime').textContent = summary?`${duration.toFixed(1)}초`:'—';
   $('personaList').replaceChildren(...data.agents.map(a => {
     const speed=Number.isFinite(a.desired_speed_mps)?`${a.desired_speed_mps.toFixed(2)}m/s`:'계산 대기';
-    const b=el('button',{'data-id':a.agent_id,'aria-label':`페르소나 ${a.agent_id} 선택`,title:`#${a.agent_id} · ${a.persona.occupation} · ${a.persona.age}세 · 평균 보행 속도 ${speed}`});
+    const b=el('button',{'data-id':a.agent_id,'aria-label':`페르소나 ${a.agent_id} 선택`,title:`#${a.agent_id} · ${a.persona.occupation} · ${a.persona.age}세 · 목표 이동 속도 ${speed}`});
     if(data.scenario.drawing)b.append(el('span',{class:'agent-status-dot'}),el('span',{class:'agent-list-id'},`#${a.agent_id}`),el('span',{class:'agent-list-job'},a.persona.occupation),el('span',{class:'agent-list-age'},`${a.persona.age}세`));else b.textContent=a.agent_id;
     b.addEventListener('click',()=>select(a.agent_id));return b;
   }));
@@ -432,12 +435,16 @@ function showResults(data) {
   if(summary)$('fireMode').value=data.fire?.enabled||data.fire?.metadata?.fire?(data.scenario.station_slug==='gaehwasan_stair_fire'?'stair_fire':'fds'):'off';
   if(document.body.dataset.station==='gaehwasan'){
     $('fireMode').title=$('fireMode').selectedOptions[0]?.textContent||'';
-    const requested=Number(data.termination?.requested_duration_s||data.computation?.requested_duration_s||500);
-    $('durationSeconds').value=requested===600?'600':'500';
-    updateDurationOptions();
+    if(document.body.dataset.staticReplay!=='true'){
+      const requested=Number(data.termination?.requested_duration_s||data.computation?.requested_duration_s||500);
+      const requestedValue=String(Math.round(requested));
+      const durSelect=$('durationSeconds');
+      durSelect.value=[...durSelect.options].some(o=>o.value===requestedValue)?requestedValue:'500';
+      updateDurationOptions();
+    }
   }
   $('decisionLog')?.replaceChildren();
-  for (const id of ['play', 'reset', 'time', 'download']) if($(id)) $(id).disabled = !state.hasResults;
+  for (const id of ['play', 'reset', 'time', 'download', 'openAnalyticsModal']) if($(id)) $(id).disabled = !state.hasResults;
   for(const id of ['run','behaviorRun'])if($(id))$(id).disabled=!calculationEnabled();
   $('behaviorRun').textContent='시뮬레이션 계산';
   state.resultSettings = JSON.stringify(calculationSettings());
@@ -445,6 +452,7 @@ function showResults(data) {
   const visible=data.agents.filter(matchesAgentTraits);
   const selected=visible.find(a=>a.agent_id===state.selected)||visible[0]||data.agents.find(a=>a.agent_id===state.selected)||data.agents[0];
   state.dirty = false; buildMap(); select(selected.agent_id);
+  if($('analyticsModal')?.open&&state.hasResults)renderAnalyticsModal();
 }
 async function submitSavedRun(payload){
   const send=body=>fetch('/api/gaehwasan/runs',{cache:'no-store',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -485,7 +493,7 @@ async function load(payload) {
   if(payload&&!calculationEnabled()){updateCalculationMessage();return;}
   if(payload&&document.body.dataset.station==='gaehwasan'&&state.hasResults&&
       state.resultSettings===JSON.stringify(payload)&&/^[0-9]{8}T[0-9]{6}$/.test(new URL(location.href).searchParams.get('result')||'')){
-    seekToTime(0);updateCalculationMessage();return;
+    seekToTime(0);updateCalculationMessage();openAnalyticsModal();return;
   }
   const running=new URL(location.href).searchParams.get('running');
   const resumed=!payload&&document.body.dataset.station==='gaehwasan'&&/^[0-9]{8}T[0-9]{6}$/.test(running||'');
@@ -503,7 +511,10 @@ async function load(payload) {
     const historyRun=!payload&&station==='gaehwasan'&&/^[0-9]{8}T[0-9]{6}$/.test(requestedRun||'')?requestedRun:null;
     let endpoint=historyRun?`/api/gaehwasan/history/${historyRun}`:`/api/${station}`;
     let replayPromise=null;
-    if(!payload&&!resumed&&!historyRun&&station==='gaehwasan'){
+    if(!payload&&!resumed&&historyRun&&station==='gaehwasan'){
+      replayPromise=fetch(endpoint,{cache:'no-store'});
+      endpoint='/api/gaehwasan/scene';
+    } else if(!payload&&!resumed&&!historyRun&&station==='gaehwasan'){
       const statusResponse=await fetch('/api/gaehwasan/status',{cache:'no-store'});
       if(statusResponse.ok){
         const status=await statusResponse.json();
@@ -540,6 +551,7 @@ async function load(payload) {
     if(response.headers.get('X-Simulation-Audit')==='review')
       data.artifact_status={...data.artifact_status,audit_review:true,audit_review_reason:response.headers.get('X-Simulation-Audit-Reason')};
     showResults(data);
+    if((payload||resumed)&&state.hasResults)openAnalyticsModal();
   } catch (error) {$('message').className = 'error'; $('message').textContent = error.message; $('behaviorRun').disabled = !calculationEnabled(); if (state.data) ($('run')||{}).disabled = !calculationEnabled();}
   finally {if(payload||resumed)for(const input of $('stairsForm').querySelectorAll('input,select'))input.disabled=false;}
 }
@@ -585,6 +597,7 @@ async function followPendingResult() {
           showResults(result);
           const url=new URL(location.href);url.searchParams.set('result',runId);url.searchParams.delete('pending');history.replaceState(null,'',url);
           $('message').textContent=run.status.includes('검증 중')?'새 계산 결과 반영 · 검증 중':'새 계산 결과 반영';
+          if(state.hasResults)openAnalyticsModal();
           return;
         }
       }
@@ -592,6 +605,676 @@ async function followPendingResult() {
   }catch(error){ /* 일시적인 파일·연결 전환 중에는 현재 화면을 보존한다. */ }
   setTimeout(followPendingResult,5000);
 }
+const analyticsState = {tab: 'traits', metric: 'pct'};
+const ANALYTICS_TRAIT_META = [
+  ['overtaking_tendency', '추월 적극성'],
+  ['waiting_patience', '대기 인내'],
+  ['exploration', '탐색 적극성'],
+  ['risk_avoidance', '위험 회피'],
+  ['social_following', '타인 추종성'],
+  ['crowd_avoidance', '혼잡 회피'],
+];
+const ANALYTICS_LEVEL_META = [
+  ['high', '높음', '#f59e0b'],
+  ['normal', '보통', '#38bdf8'],
+  ['low', '낮음', '#a78bfa'],
+];
+const ANALYTICS_AGE_COLORS = {
+  '10대 이하': '#2dd4bf',
+  '20대': '#22d3ee',
+  '30대': '#38bdf8',
+  '40대': '#818cf8',
+  '50대': '#c084fc',
+  '60대': '#f59e0b',
+  '70대+': '#f43f5e',
+  '미상': '#94a3b8',
+};
+function summarizeAnalyticsGroup(key, label, color, rows) {
+  const evacTimes = rows
+    .map(a => a.evacuation_time_s)
+    .filter(v => Number.isFinite(v))
+    .sort((a, b) => a - b);
+  const n = rows.length;
+  const evacCount = evacTimes.length;
+  const sumEvac = evacTimes.reduce((acc, v) => acc + v, 0);
+  const meanS = evacCount ? sumEvac / evacCount : null;
+  const medianS = evacCount
+    ? (evacCount % 2 ? evacTimes[(evacCount - 1) >> 1] : (evacTimes[(evacCount >> 1) - 1] + evacTimes[evacCount >> 1]) / 2)
+    : null;
+  const speeds = rows.map(a => a.desired_speed_mps).filter(v => Number.isFinite(v));
+  const meanSpeed = speeds.length ? speeds.reduce((acc, v) => acc + v, 0) / speeds.length : null;
+  return {
+    key,
+    label,
+    color,
+    n,
+    evacCount,
+    evacPct: n ? (100 * evacCount) / n : 0,
+    meanS,
+    medianS,
+    meanSpeed,
+    evacTimes,
+  };
+}
+function analyticsDurationSeconds(data) {
+  return Math.max(
+    1,
+    Number(data?.termination?.requested_duration_s || data?.replay_duration_s || data?.summary?.total_time_s || 600)
+  );
+}
+function countEvacuatedAt(evacTimes, time) {
+  let lo = 0, hi = evacTimes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (evacTimes[mid] <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+function analyticsBinSize(duration) {
+  return duration <= 120 ? 5 : duration <= 300 ? 10 : 20;
+}
+function binEvacuationCounts(evacTimes, duration, binSize) {
+  const numBins = Math.max(1, Math.ceil(duration / binSize));
+  const counts = Array(numBins).fill(0);
+  for (const t of evacTimes) {
+    const idx = Math.min(numBins - 1, Math.max(0, Math.floor(t / binSize)));
+    counts[idx] += 1;
+  }
+  return counts;
+}
+function ageBracketLabel(ageValue) {
+  const age = Number(ageValue);
+  if (!Number.isFinite(age)) return '미상';
+  if (age < 20) return '10대 이하';
+  if (age >= 70) return '70대+';
+  return `${Math.floor(age / 10) * 10}대`;
+}
+function formatSecText(val) {
+  return Number.isFinite(val) ? `${val.toFixed(1)}초` : '—';
+}
+function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
+  const agents = data?.agents || [];
+  const duration = analyticsDurationSeconds(data);
+  const binSize = analyticsBinSize(duration);
+  const isCumulative = metric === 'cumulative';
+  const modeLabel = isCumulative ? '누적 탈출 비율' : '시간대 탈출 비율';
+  const modeMeta = isCumulative ? `${agents.length}명 · 누적` : `${agents.length}명 · ${binSize}초 구간`;
+  if (tabKey === 'traits') {
+    const cards = ANALYTICS_TRAIT_META.map(([traitKey, traitLabel]) => {
+      const series = ANALYTICS_LEVEL_META
+        .map(([lvlKey, lvlLabel, color]) => {
+          const rows = agents.filter(a => a.experimental_profile?.traits?.[traitKey]?.level === lvlKey);
+          return rows.length ? summarizeAnalyticsGroup(lvlKey, lvlLabel, color, rows) : null;
+        })
+        .filter(Boolean);
+      const validMeans = series.filter(s => Number.isFinite(s.meanS));
+      let meta = '';
+      if (validMeans.length >= 2) {
+        const sorted = [...validMeans].sort((a, b) => a.meanS - b.meanS);
+        const diff = sorted.at(-1).meanS - sorted[0].meanS;
+        meta = `평균 차 ${diff.toFixed(1)}초`;
+      }
+      return {key: traitKey, title: traitLabel, meta, series};
+    });
+    return {
+      duration,
+      insight: isCumulative
+        ? '각 성향 집단의 전체 인원 중 해당 시점까지 탈출한 비율입니다.'
+        : `각 성향 집단의 전체 인원 중 해당 ${binSize}초 구간에 탈출한 비율입니다.`,
+      cards,
+    };
+  }
+  if (tabKey === 'familiarity') {
+    const specs = [
+      ['familiar', '역 구조 익숙', '#34d399'],
+      ['first_visit', '초행', '#f97316'],
+    ];
+    const series = specs
+      .map(([key, label, color]) => {
+        const rows = agents.filter(a => a.familiarity?.level === key);
+        return rows.length ? summarizeAnalyticsGroup(key, label, color, rows) : null;
+      })
+      .filter(Boolean);
+    const other = agents.filter(a => !['familiar', 'first_visit'].includes(a.familiarity?.level));
+    if (other.length) series.push(summarizeAnalyticsGroup('other', '기타', '#94a3b8', other));
+    let insight = `역사 구조를 미리 아는 익숙함 집단과 관측으로 경로를 찾는 초행 집단의 ${isCumulative ? '누적 탈출 비율(%)' : `${binSize}초 구간별 탈출 비율(%)`}입니다.`;
+    if (series.length >= 2 && Number.isFinite(series[0].meanS) && Number.isFinite(series[1].meanS)) {
+      const fast = series[0].meanS <= series[1].meanS ? series[0] : series[1];
+      const slow = fast === series[0] ? series[1] : series[0];
+      insight = `${fast.label}(완료 ${fast.evacPct.toFixed(1)}%, 평균 ${fast.meanS.toFixed(1)}초)과 ${slow.label}(완료 ${slow.evacPct.toFixed(1)}%, 평균 ${slow.meanS.toFixed(1)}초)의 ${isCumulative ? '누적 탈출 비교' : `${binSize}초 구간별 탈출 분포`}입니다.`;
+    }
+    return {duration, insight, cards: [{key: 'familiarity', title: `역사 친숙도별 ${modeLabel}`, meta: modeMeta, series}]};
+  }
+  if (tabKey === 'sex') {
+    const specs = [
+      ['남자', '남자', '#38bdf8'],
+      ['여자', '여자', '#fb7185'],
+    ];
+    const series = specs
+      .map(([key, label, color]) => {
+        const rows = agents.filter(a => a.persona?.sex === key);
+        return rows.length ? summarizeAnalyticsGroup(key, label, color, rows) : null;
+      })
+      .filter(Boolean);
+    const other = agents.filter(a => !['남자', '여자'].includes(a.persona?.sex));
+    if (other.length) series.push(summarizeAnalyticsGroup('other', '기타', '#94a3b8', other));
+    let insight = `성별 조건과 이동 속도 분포에 따른 ${isCumulative ? '누적 탈출 비율(%)' : `${binSize}초 구간별 탈출 비율(%)`}입니다.`;
+    if (series.length >= 2 && Number.isFinite(series[0].meanS) && Number.isFinite(series[1].meanS)) {
+      const m = series[0], f = series[1];
+      const diff = Math.abs(f.meanS - m.meanS).toFixed(1);
+      const faster = m.meanS <= f.meanS ? m.label : f.label;
+      insight = `${faster} 집단이 평균 ${diff}초 빠르게 탈출했습니다 (${m.label} 평균 ${m.meanS.toFixed(1)}초 · ${f.label} 평균 ${f.meanS.toFixed(1)}초).`;
+    }
+    return {duration, insight, cards: [{key: 'sex', title: `성별 ${modeLabel}`, meta: modeMeta, series}]};
+  }
+  const order = ['10대 이하', '20대', '30대', '40대', '50대', '60대', '70대+', '미상'];
+  const byAge = new Map();
+  for (const agent of agents) {
+    const label = ageBracketLabel(agent.persona?.age);
+    if (!byAge.has(label)) byAge.set(label, []);
+    byAge.get(label).push(agent);
+  }
+  const series = order
+    .filter(label => byAge.has(label))
+    .map(label => summarizeAnalyticsGroup(label, label, ANALYTICS_AGE_COLORS[label] || '#94a3b8', byAge.get(label)));
+  const valid = series.filter(s => Number.isFinite(s.meanS));
+  let insight = `연령대별 주행·보행 속도에 따른 ${isCumulative ? '누적 탈출 비율(%)' : `${binSize}초 구간별 탈출 비율(%)`}입니다.`;
+  if (valid.length >= 2) {
+    const fastest = [...valid].sort((a, b) => a.meanS - b.meanS)[0];
+    const slowest = [...valid].sort((a, b) => b.meanS - a.meanS)[0];
+    insight = `${fastest.label}(평균 ${fastest.meanS.toFixed(1)}초)이 가장 앞서고 ${slowest.label}(평균 ${slowest.meanS.toFixed(1)}초)과 ${(slowest.meanS - fastest.meanS).toFixed(1)}초 차이를 보였습니다.`;
+  }
+  return {duration, insight, cards: [{key: 'age', title: `연령대별 ${modeLabel}`, meta: modeMeta, series}]};
+}
+function computeNiceAxisTicks(maxVal, isPct) {
+  const safeMax = Math.max(isPct ? 5 : 1, maxVal * 1.12);
+  const rawStep = safeMax / 4;
+  const pow = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / pow;
+  const stepUnit = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  let step = stepUnit * pow;
+  if (!isPct) step = Math.max(1, Math.ceil(step));
+  else if (step < 5) step = 5;
+  const yMax = Math.ceil(safeMax / step) * step;
+  const ticks = [];
+  for (let v = 0; v <= yMax + 1e-9; v += step) ticks.push(Number(v.toFixed(2)));
+  return {yMax: ticks.at(-1), ticks};
+}
+function svgEl(tag, attrs = {}, text = '') {
+  const node = document.createElementNS(ns, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  if (text) node.textContent = text;
+  return node;
+}
+function positionAnalyticsTooltip(event, tooltip) {
+  const pad = 14, rect = tooltip.getBoundingClientRect();
+  const left = event.clientX + pad + rect.width > innerWidth - 10
+    ? Math.max(10, event.clientX - rect.width - pad)
+    : event.clientX + pad;
+  const top = event.clientY + pad + rect.height > innerHeight - 10
+    ? Math.max(10, event.clientY - rect.height - pad)
+    : event.clientY + pad;
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+function createIntervalChartSvg(seriesList, duration, metric, compact) {
+  const W = compact ? 420 : 940;
+  const H = compact ? 236 : 360;
+  const pad = compact ? {top: 14, right: 16, bottom: 32, left: 42} : {top: 18, right: 24, bottom: 38, left: 54};
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const isPct = metric === 'pct';
+  const binSize = analyticsBinSize(duration);
+  const numBins = Math.max(1, Math.ceil(duration / binSize));
+  const binned = seriesList.map(s => {
+    const counts = binEvacuationCounts(s.evacTimes, duration, binSize);
+    const vals = counts.map(k => (isPct ? (s.n ? (100 * k) / s.n : 0) : k));
+    return {s, counts, vals};
+  });
+  const maxVal = Math.max(0, ...binned.flatMap(b => b.vals));
+  const axisInfo = computeNiceAxisTicks(maxVal, isPct);
+  const yMax = axisInfo.yMax;
+  const sx = t => pad.left + (Math.max(0, Math.min(t, duration)) / duration) * plotW;
+  const sy = v => pad.top + plotH - (Math.max(0, Math.min(v, yMax)) / yMax) * plotH;
+
+  const root = svgEl('svg', {
+    class: 'analytics-svg',
+    viewBox: `0 0 ${W} ${H}`,
+    role: 'img',
+    'aria-label': isPct ? '시간 구간별 탈출 비율 그래프' : '시간 구간별 탈출 인원 그래프',
+  });
+  root.append(svgEl('rect', {x: pad.left, y: pad.top, width: plotW, height: plotH, fill: '#191c22', stroke: '#363b46', 'stroke-width': 1}));
+
+  for (const yv of axisInfo.ticks) {
+    const yy = sy(yv);
+    root.append(svgEl('line', {
+      x1: pad.left, y1: yy, x2: pad.left + plotW, y2: yy,
+      stroke: yv === 0 ? '#4b5260' : '#2b303a',
+      'stroke-width': 1,
+      ...(yv > 0 && yv < yMax ? {'stroke-dasharray': '3,3'} : {}),
+    }));
+    root.append(svgEl('text', {
+      x: pad.left - 6, y: yy + 4,
+      'text-anchor': 'end',
+      'font-size': compact ? 11 : 12,
+      fill: '#9aa4b5',
+    }, isPct ? `${yv}%` : `${yv}`));
+  }
+
+  const xStep = duration <= 120 ? 20 : duration <= 240 ? 40 : duration <= 300 ? 50 : 100;
+  for (let xv = 0; xv <= duration + 1e-6; xv += xStep) {
+    const xx = sx(xv);
+    root.append(svgEl('line', {
+      x1: xx, y1: pad.top, x2: xx, y2: pad.top + plotH,
+      stroke: '#272c35', 'stroke-width': 1,
+      ...(xv > 0 && xv < duration ? {'stroke-dasharray': '3,3'} : {}),
+    }));
+    root.append(svgEl('text', {
+      x: xx, y: pad.top + plotH + (compact ? 18 : 22),
+      'text-anchor': 'middle',
+      'font-size': compact ? 11 : 12,
+      fill: '#9aa4b5',
+    }, `${Math.round(xv)}초`));
+  }
+
+  const binCenters = Array.from({length: numBins}, (_, i) => {
+    const start = i * binSize;
+    const end = Math.min(duration, (i + 1) * binSize);
+    return (start + end) / 2;
+  });
+
+  if (!seriesList.length) {
+    root.append(svgEl('text', {
+      x: pad.left + plotW / 2, y: pad.top + plotH / 2 + 4,
+      'text-anchor': 'middle', 'font-size': compact ? 12 : 14, fill: '#9aa4b5',
+    }, '표시할 데이터가 없습니다.'));
+    return root;
+  }
+
+  for (const {s, vals} of binned) {
+    const linePts = vals.map((v, i) => [sx(binCenters[i]), sy(v)]);
+    const polyPts = [
+      [linePts[0][0], sy(0)],
+      ...linePts,
+      [linePts.at(-1)[0], sy(0)],
+    ];
+    root.append(svgEl('polygon', {
+      points: polyPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+      fill: s.color,
+      'fill-opacity': 0.1,
+    }));
+    root.append(svgEl('polyline', {
+      points: linePts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+      fill: 'none',
+      stroke: s.color,
+      'stroke-width': compact ? 2.1 : 2.6,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+    }));
+    for (let i = 0; i < vals.length; i++) {
+      if (vals[i] <= 0) continue;
+      root.append(svgEl('circle', {
+        cx: linePts[i][0].toFixed(1),
+        cy: linePts[i][1].toFixed(1),
+        r: compact ? 2.2 : 3.0,
+        fill: s.color,
+        opacity: 0.9,
+      }));
+    }
+  }
+
+  if (state.time > 0 && state.time <= duration) {
+    const curX = sx(state.time);
+    root.append(svgEl('line', {
+      x1: curX, y1: pad.top, x2: curX, y2: pad.top + plotH,
+      stroke: '#f5cf70', 'stroke-width': 1.2, 'stroke-dasharray': '4,3', opacity: 0.8,
+    }));
+  }
+
+  const hoverBand = svgEl('rect', {
+    x: pad.left, y: pad.top, width: 1, height: plotH,
+    fill: '#e2e8f0', opacity: 0.09, visibility: 'hidden',
+  });
+  const hoverLine = svgEl('line', {
+    x1: pad.left, y1: pad.top, x2: pad.left, y2: pad.top + plotH,
+    stroke: '#e2e8f0', 'stroke-width': 1, 'stroke-dasharray': '3,3', visibility: 'hidden',
+  });
+  root.append(hoverBand, hoverLine);
+  const dots = seriesList.map(s => {
+    const c = svgEl('circle', {
+      cx: pad.left, cy: pad.top + plotH, r: compact ? 4.0 : 5.0,
+      fill: s.color, stroke: '#17191f', 'stroke-width': 1.6, visibility: 'hidden',
+    });
+    root.append(c);
+    return c;
+  });
+
+  const hit = svgEl('rect', {
+    x: pad.left, y: pad.top, width: plotW, height: plotH,
+    fill: 'transparent', style: 'cursor:crosshair',
+  });
+  hit.addEventListener('mousemove', event => {
+    const rect = hit.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const binIdx = Math.min(numBins - 1, Math.max(0, Math.floor((ratio * duration) / binSize)));
+    const bStart = binIdx * binSize;
+    const bEnd = Math.min(duration, (binIdx + 1) * binSize);
+    const xStart = sx(bStart), xEnd = sx(bEnd), xCenter = sx(binCenters[binIdx]);
+    hoverBand.setAttribute('x', String(xStart));
+    hoverBand.setAttribute('width', String(Math.max(1, xEnd - xStart)));
+    hoverBand.setAttribute('visibility', 'visible');
+    hoverLine.setAttribute('x1', String(xCenter));
+    hoverLine.setAttribute('x2', String(xCenter));
+    hoverLine.setAttribute('visibility', 'visible');
+    const tooltip = $('analyticsTooltip');
+    if (!tooltip) return;
+    const rows = [];
+    binned.forEach(({s, counts, vals}, idx) => {
+      const k = counts[binIdx];
+      const pct = s.n ? (100 * k) / s.n : 0;
+      dots[idx].setAttribute('cx', String(xCenter));
+      dots[idx].setAttribute('cy', String(sy(vals[binIdx])));
+      dots[idx].setAttribute('visibility', 'visible');
+      rows.push({s, k, pct});
+    });
+    tooltip.replaceChildren(
+      el('div', {class: 'analytics-tooltip-time'}, `${bStart}~${Math.round(bEnd)}초 (${binSize}초 구간)`),
+      ...rows.map(({s, k, pct}) => {
+        const row = el('div', {class: 'analytics-tooltip-row'});
+        const left = el('span', {class: 'analytics-tooltip-label'});
+        const sw = el('span', {class: 'analytics-legend-swatch'});
+        sw.style.background = s.color;
+        left.append(sw, s.label);
+        row.append(left, el('strong', {}, `${k}명 (${pct.toFixed(1)}%)`));
+        return row;
+      })
+    );
+    tooltip.hidden = false;
+    positionAnalyticsTooltip(event, tooltip);
+  });
+  hit.addEventListener('mouseleave', () => {
+    hoverBand.setAttribute('visibility', 'hidden');
+    hoverLine.setAttribute('visibility', 'hidden');
+    for (const dot of dots) dot.setAttribute('visibility', 'hidden');
+    if ($('analyticsTooltip')) $('analyticsTooltip').hidden = true;
+  });
+  root.append(hit);
+  return root;
+}
+function createCumulativePctChartSvg(seriesList, duration, compact) {
+  const W = compact ? 420 : 940;
+  const H = compact ? 236 : 360;
+  const pad = compact ? {top: 14, right: 16, bottom: 32, left: 42} : {top: 18, right: 24, bottom: 38, left: 54};
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const sx = t => pad.left + (Math.max(0, Math.min(t, duration)) / duration) * plotW;
+  const sy = v => pad.top + plotH - (Math.max(0, Math.min(v, 100)) / 100) * plotH;
+
+  const root = svgEl('svg', {
+    class: 'analytics-svg',
+    viewBox: `0 0 ${W} ${H}`,
+    role: 'img',
+    'aria-label': '시간에 따른 누적 탈출 비율 그래프',
+  });
+  root.append(svgEl('rect', {x: pad.left, y: pad.top, width: plotW, height: plotH, fill: '#191c22', stroke: '#363b46', 'stroke-width': 1}));
+
+  for (const yv of [0, 25, 50, 75, 100]) {
+    const yy = sy(yv);
+    root.append(svgEl('line', {
+      x1: pad.left, y1: yy, x2: pad.left + plotW, y2: yy,
+      stroke: yv === 0 ? '#4b5260' : '#2b303a',
+      'stroke-width': 1,
+      ...(yv > 0 && yv < 100 ? {'stroke-dasharray': '3,3'} : {}),
+    }));
+    root.append(svgEl('text', {
+      x: pad.left - 6, y: yy + 4,
+      'text-anchor': 'end',
+      'font-size': compact ? 11 : 12,
+      fill: '#9aa4b5',
+    }, `${yv}%`));
+  }
+
+  const xStep = duration <= 120 ? 20 : duration <= 240 ? 40 : duration <= 300 ? 50 : 100;
+  for (let xv = 0; xv <= duration + 1e-6; xv += xStep) {
+    const xx = sx(xv);
+    root.append(svgEl('line', {
+      x1: xx, y1: pad.top, x2: xx, y2: pad.top + plotH,
+      stroke: '#272c35', 'stroke-width': 1,
+      ...(xv > 0 && xv < duration ? {'stroke-dasharray': '3,3'} : {}),
+    }));
+    root.append(svgEl('text', {
+      x: xx, y: pad.top + plotH + (compact ? 18 : 22),
+      'text-anchor': 'middle',
+      'font-size': compact ? 11 : 12,
+      fill: '#9aa4b5',
+    }, `${Math.round(xv)}초`));
+  }
+
+  if (!seriesList.length) {
+    root.append(svgEl('text', {
+      x: pad.left + plotW / 2, y: pad.top + plotH / 2 + 4,
+      'text-anchor': 'middle', 'font-size': compact ? 12 : 14, fill: '#9aa4b5',
+    }, '표시할 데이터가 없습니다.'));
+    return root;
+  }
+
+  for (const s of seriesList) {
+    const pts = [[sx(0), sy(0)]];
+    let count = 0;
+    for (const t of s.evacTimes) {
+      const clampedT = Math.min(Math.max(0, t), duration);
+      const pctPrev = s.n ? (100 * count) / s.n : 0;
+      count += 1;
+      const pctNow = s.n ? (100 * count) / s.n : 0;
+      pts.push([sx(clampedT), sy(pctPrev)], [sx(clampedT), sy(pctNow)]);
+    }
+    const finalPct = s.n ? (100 * count) / s.n : 0;
+    pts.push([sx(duration), sy(finalPct)]);
+    root.append(svgEl('polyline', {
+      points: pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+      fill: 'none',
+      stroke: s.color,
+      'stroke-width': compact ? 2.2 : 2.8,
+      'stroke-linejoin': 'round',
+    }));
+  }
+
+  if (state.time > 0 && state.time <= duration) {
+    const curX = sx(state.time);
+    root.append(svgEl('line', {
+      x1: curX, y1: pad.top, x2: curX, y2: pad.top + plotH,
+      stroke: '#f5cf70', 'stroke-width': 1.2, 'stroke-dasharray': '4,3', opacity: 0.8,
+    }));
+  }
+
+  const hoverLine = svgEl('line', {
+    x1: pad.left, y1: pad.top, x2: pad.left, y2: pad.top + plotH,
+    stroke: '#e2e8f0', 'stroke-width': 1, 'stroke-dasharray': '3,3', visibility: 'hidden',
+  });
+  root.append(hoverLine);
+  const dots = seriesList.map(s => {
+    const c = svgEl('circle', {
+      cx: pad.left, cy: pad.top + plotH, r: compact ? 3.5 : 4.5,
+      fill: s.color, stroke: '#17191f', 'stroke-width': 1.5, visibility: 'hidden',
+    });
+    root.append(c);
+    return c;
+  });
+
+  const hit = svgEl('rect', {
+    x: pad.left, y: pad.top, width: plotW, height: plotH,
+    fill: 'transparent', style: 'cursor:crosshair',
+  });
+  hit.addEventListener('mousemove', event => {
+    const rect = hit.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const t = ratio * duration;
+    const xPos = sx(t);
+    hoverLine.setAttribute('x1', String(xPos));
+    hoverLine.setAttribute('x2', String(xPos));
+    hoverLine.setAttribute('visibility', 'visible');
+    const tooltip = $('analyticsTooltip');
+    if (!tooltip) return;
+    const rows = [];
+    seriesList.forEach((s, idx) => {
+      const k = countEvacuatedAt(s.evacTimes, t);
+      const pct = s.n ? (100 * k) / s.n : 0;
+      dots[idx].setAttribute('cx', String(xPos));
+      dots[idx].setAttribute('cy', String(sy(pct)));
+      dots[idx].setAttribute('visibility', 'visible');
+      rows.push({s, k, pct});
+    });
+    tooltip.replaceChildren(
+      el('div', {class: 'analytics-tooltip-time'}, `경과 ${t.toFixed(1)}초 (누적)`),
+      ...rows.map(({s, k, pct}) => {
+        const row = el('div', {class: 'analytics-tooltip-row'});
+        const left = el('span', {class: 'analytics-tooltip-label'});
+        const sw = el('span', {class: 'analytics-legend-swatch'});
+        sw.style.background = s.color;
+        left.append(sw, s.label);
+        row.append(left, el('strong', {}, `${k}/${s.n}명 (${pct.toFixed(1)}%)`));
+        return row;
+      })
+    );
+    tooltip.hidden = false;
+    positionAnalyticsTooltip(event, tooltip);
+  });
+  hit.addEventListener('mouseleave', () => {
+    hoverLine.setAttribute('visibility', 'hidden');
+    for (const dot of dots) dot.setAttribute('visibility', 'hidden');
+    if ($('analyticsTooltip')) $('analyticsTooltip').hidden = true;
+  });
+  root.append(hit);
+  return root;
+}
+function renderAnalyticsCard(card, duration, metric, compact) {
+  const wrap = el('section', {class: compact ? 'analytics-card' : 'analytics-card single'});
+  const header = el('div', {class: 'analytics-card-header'});
+  header.append(el('h3', {class: 'analytics-card-title'}, card.title));
+  if (card.meta) header.append(el('span', {class: 'analytics-card-meta'}, card.meta));
+  const legend = el('div', {class: 'analytics-legend'});
+  for (const s of card.series) {
+    const item = el('span', {class: 'analytics-legend-item'});
+    const sw = el('span', {class: 'analytics-legend-swatch'});
+    sw.style.background = s.color;
+    const avg = Number.isFinite(s.meanS) ? `평균 ${s.meanS.toFixed(1)}초` : '미완료';
+    item.append(sw, `${s.label} (${s.n}명 · ${avg})`);
+    legend.append(item);
+  }
+  const chartWrap = el('div', {class: 'analytics-chart-wrap'});
+  chartWrap.append(
+    metric === 'cumulative'
+      ? createCumulativePctChartSvg(card.series, duration, compact)
+      : createIntervalChartSvg(card.series, duration, 'pct', compact)
+  );
+  wrap.append(header, legend, chartWrap);
+  return wrap;
+}
+function renderAnalyticsTable(series) {
+  const wrap = el('div', {class: 'analytics-table-wrap'});
+  const table = el('table', {class: 'analytics-table'});
+  const thead = el('thead'), headRow = el('tr');
+  for (const title of ['집단', '전체 인원', '탈출 완료', '최종 탈출률', '평균 탈출시간', '중앙 탈출시간', '평균 목표 이동 속도']) {
+    headRow.append(el('th', {scope: 'col'}, title));
+  }
+  thead.append(headRow);
+  const tbody = el('tbody');
+  for (const s of series) {
+    const tr = el('tr');
+    const nameTd = el('td'), groupBox = el('span', {class: 'analytics-group-cell'});
+    const sw = el('span', {class: 'analytics-legend-swatch'});
+    sw.style.background = s.color;
+    groupBox.append(sw, s.label);
+    nameTd.append(groupBox);
+    tr.append(
+      nameTd,
+      el('td', {}, `${s.n}명`),
+      el('td', {}, `${s.evacCount}명`),
+      el('td', {}, `${s.evacPct.toFixed(1)}%`),
+      el('td', {}, formatSecText(s.meanS)),
+      el('td', {}, formatSecText(s.medianS)),
+      el('td', {}, Number.isFinite(s.meanSpeed) ? `${s.meanSpeed.toFixed(2)} m/s` : '—')
+    );
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+function renderAnalyticsModal() {
+  const body = $('analyticsModalBody'), subtitle = $('analyticsModalSubtitle');
+  if (!body || !state.data) return;
+  if ($('analyticsTooltip')) $('analyticsTooltip').hidden = true;
+  for (const btn of document.querySelectorAll('[data-analytics-tab]')) {
+    btn.setAttribute('aria-selected', String(btn.dataset.analyticsTab === analyticsState.tab));
+  }
+  for (const btn of document.querySelectorAll('[data-analytics-metric]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.analyticsMetric === analyticsState.metric));
+  }
+  const agents = state.data.agents || [];
+  const evac = agents.map(a => a.evacuation_time_s).filter(v => Number.isFinite(v)).sort((a, b) => a - b);
+  const duration = analyticsDurationSeconds(state.data);
+  const meanAll = evac.length ? (evac.reduce((acc, v) => acc + v, 0) / evac.length).toFixed(1) : '—';
+  const overtakesCount = state.data.movement_diagnostics?.overtakes?.length ?? 0;
+  const runId = state.data.computation?.run_id || new URL(location.href).searchParams.get('result') || '';
+  const isCumulative = analyticsState.metric === 'cumulative';
+  const pieces = [
+    `전체 ${agents.length}명 중 ${evac.length}명 탈출 (${agents.length ? ((100 * evac.length) / agents.length).toFixed(1) : '0.0'}%)`,
+    isCumulative ? `기준 시간 ${duration}초 (누적)` : `기준 시간 ${duration}초 (${analyticsBinSize(duration)}초 구간별)`,
+    `평균 탈출 ${meanAll}초`,
+    `추월 ${overtakesCount}건`,
+  ];
+  if (runId) pieces.push(`실행 ${runId}`);
+  if (subtitle) subtitle.textContent = pieces.join(' · ');
+
+  const built = buildAnalyticsGroups(state.data, analyticsState.tab, analyticsState.metric);
+  const nodes = [];
+  if (built.insight) nodes.push(el('p', {class: 'analytics-insight'}, built.insight));
+  if (analyticsState.tab === 'traits') {
+    const grid = el('div', {class: 'analytics-grid-6'});
+    for (const card of built.cards) grid.append(renderAnalyticsCard(card, built.duration, analyticsState.metric, true));
+    nodes.push(grid);
+  } else {
+    const card = built.cards[0];
+    nodes.push(renderAnalyticsCard(card, built.duration, analyticsState.metric, false));
+    if (card?.series?.length) nodes.push(renderAnalyticsTable(card.series));
+  }
+  body.replaceChildren(...nodes);
+}
+function openAnalyticsModal() {
+  const modal = $('analyticsModal');
+  if (!modal || !state.hasResults) return;
+  renderAnalyticsModal();
+  if (!modal.open) modal.showModal();
+}
+function initializeAnalyticsModal() {
+  const modal = $('analyticsModal');
+  if (!modal) return;
+  $('openAnalyticsModal')?.addEventListener('click', openAnalyticsModal);
+  $('closeAnalyticsModal')?.addEventListener('click', () => modal.close());
+  modal.addEventListener('click', event => {
+    if (event.target === modal) modal.close();
+  });
+  modal.addEventListener('close', () => {
+    if ($('analyticsTooltip')) $('analyticsTooltip').hidden = true;
+  });
+  for (const btn of document.querySelectorAll('[data-analytics-tab]')) {
+    btn.addEventListener('click', () => {
+      analyticsState.tab = btn.dataset.analyticsTab;
+      renderAnalyticsModal();
+    });
+  }
+  for (const btn of document.querySelectorAll('[data-analytics-metric]')) {
+    btn.addEventListener('click', () => {
+      analyticsState.metric = btn.dataset.analyticsMetric;
+      renderAnalyticsModal();
+    });
+  }
+}
+initializeAnalyticsModal();
 function showMap3DNotice(text, isError = false) {
   const el3d = $('map3dStatus');
   if (!el3d) return;

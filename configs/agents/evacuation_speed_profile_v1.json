@@ -1,0 +1,40 @@
+{
+  "version": "evacuation_speed_v1",
+  "description": "비상 대피 시 연령대·성별·체력(speed_tendency)에 따른 목표 이동속도(m/s) 문헌 기반 분포",
+  "references": [
+    {
+      "citation": "Bohannon, R. W. (1997). Comfortable and maximum walking speed of adults aged 20-79 years: reference values and determinants. Age and Ageing, 26(1), 15-19.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/9059611/",
+      "notes": "연령대(20~70대)·성별 최대 보행속도(남성 20대 2.53 m/s -> 70대 2.08 m/s; 여성 20대 2.47 m/s -> 70대 1.75 m/s) 및 근력·연령 감소 패턴"
+    },
+    {
+      "citation": "Bohannon, R. W., & Williams Andrews, A. (2011). Normal walking speed: a descriptive meta-analysis. Physiotherapy, 97(3), 182-189.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/21820535/",
+      "notes": "성별·연령대별 기준 보행속도 차이 및 60대 이후 감소 경향"
+    },
+    {
+      "citation": "SFPE Handbook of Fire Protection Engineering / Korean Subway Emergency Evacuation Studies (Yoon et al.; J. Korean Soc. Hazard Mitig.)",
+      "notes": "비혼잡 비상 대피 초기 젊은 성인의 주행·구보 속도(2.0~2.6 m/s), 고령자(65세+)의 보행·제한적 구보 속도(0.75~1.5 m/s) 및 성별 평균 이동시간·속도 격차 반영"
+    }
+  ],
+  "age_sex_normal_speed_mps": {
+    "20-29": {"남자": 2.35, "여자": 2.05},
+    "30-39": {"남자": 2.20, "여자": 1.92},
+    "40-49": {"남자": 2.00, "여자": 1.74},
+    "50-59": {"남자": 1.75, "여자": 1.52},
+    "60-69": {"남자": 1.45, "여자": 1.26},
+    "70-79": {"남자": 1.18, "여자": 1.02},
+    "80+":   {"남자": 0.95, "여자": 0.83}
+  },
+  "tendency_multipliers": {
+    "fast": 1.16,
+    "normal": 1.00,
+    "slow": 0.78
+  },
+  "individual_variation": {
+    "sigma_ratio": 0.06,
+    "clamp_z": 2.2,
+    "min_speed_mps": 0.65,
+    "max_speed_mps": 3.10
+  }
+}

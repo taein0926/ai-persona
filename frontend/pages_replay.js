@@ -21,7 +21,11 @@ async function loadPublishedReplay(){
   if(payload.length!==manifest.payload_bytes||await digest(payload)!==manifest.payload_sha256)
     throw new Error('저장 결과의 내용이 배포 기록과 일치하지 않습니다.');
   const data=JSON.parse(new TextDecoder().decode(payload));
-  if(data.agents?.length!==manifest.summary.count||!data.summary||!data.fire)
+  if(data.agents?.length!==manifest.summary.count||data.summary?.count!==manifest.summary.count||
+     data.summary.completed_count!==manifest.summary.completed_count||!data.fire||
+     (manifest.requested_duration_s!=null&&
+      (data.termination?.requested_duration_s!==manifest.requested_duration_s||
+       data.computation?.run_id!==manifest.source_run_id)))
     throw new Error('저장 결과의 지도·인원 정보가 올바르지 않습니다.');
   data.calculation_available=false;
   data.artifact_status={mode:'static_replay',snapshot_verified:true,artifact_sha256:manifest.source_artifact_sha256};

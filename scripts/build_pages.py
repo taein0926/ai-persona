@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+from functools import partial
 import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -12,6 +14,9 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_PAYLOAD_BYTES = 128 * 1024 * 1024
+PUBLIC_REPLAY_DIR = 'runtime/pages'
+FIRE_LABELS = {'fds': '5호선 열차 화재', 'stair_fire': '계단 앞 화재', 'off': '화재 없음'}
 AGENT_FIELDS = (
     'agent_id','persona','mapping','pre_movement_s','desired_speed_mps','spawn','segments',
     'evacuation_time_s','exit_id','fed','incapacitated_at_s','gas_exposure_history',
@@ -76,7 +81,7 @@ def write(root,name,content):
     else:target.write_text(content,encoding='utf-8',newline='\n')
 
 
-def build(root,output,source_path=None,activation_path=None,source_revision=None):
+def validate_output(root, output, source_revision):
     if output.resolve()==root.resolve():raise ValueError('소스 저장소에 직접 배포 파일을 덮어쓸 수 없습니다.')
     if source_revision and not re.fullmatch(r'[0-9a-f]{40}',source_revision):
         raise ValueError('배포 소스 커밋 형식이 올바르지 않습니다.')
@@ -85,6 +90,10 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
             name=path.relative_to(output)
             if path.is_file() and '.git' not in name.parts and name.as_posix() not in PUBLISHED_FILES:
                 raise ValueError(f'배포 폴더에 허용하지 않은 파일이 있습니다: {name}')
+
+
+def build(root,output,source_path=None,activation_path=None,source_revision=None):
+    validate_output(root, output, source_revision)
     source_path=source_path or root/'output/gaehwasan/results.json'
     activation_path=activation_path or root/'output/gaehwasan/private_verification/activation.json'
     raw=source_path.read_bytes();activation=json.loads(activation_path.read_bytes())
@@ -100,16 +109,56 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
     final=require_final_result(root,raw)
     if source['summary']['count']!=len(source['agents']):
         raise ValueError('저장 결과의 인원 정보가 다릅니다.')
-    output.mkdir(parents=True,exist_ok=True)
     projection=project_replay(source)
     payload=json.dumps(projection,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()
-    if len(payload)>128*1024*1024:raise ValueError('정적 재생 자료가 브라우저 로딩 한도를 넘었습니다.')
+    if len(payload)>MAX_PAYLOAD_BYTES:raise ValueError('정적 재생 자료가 브라우저 로딩 한도를 넘었습니다.')
     compressed=gzip.compress(payload,compresslevel=9,mtime=0)
-    manifest={'version':1,'file':'replay.json.gz','summary':source['summary'],
-        'source_artifact_sha256':sha(raw),'source_implementation_sha256':source['implementation_sha256'],
+    manifest=replay_manifest(compressed, payload, source['summary'], sha(raw), source['implementation_sha256'])
+    if final:manifest['source_run_id']=final['run_id']
+    render_site(root, output, compressed, manifest, source_revision)
+    return manifest
+
+
+def replay_manifest(compressed, payload, summary, artifact_sha256, implementation_sha256):
+    return {'version':1,'file':'replay.json.gz','summary':summary,
+        'source_artifact_sha256':artifact_sha256,'source_implementation_sha256':implementation_sha256,
         'payload_bytes':len(payload),'payload_sha256':sha(payload),
         'compressed_bytes':len(compressed),'compressed_sha256':sha(compressed),
         'notice':'저장된 계산의 시간·좌표·연기·가스·판단 시점을 유지한 재생용 자료입니다.'}
+
+
+def build_from_public_replay(root, output, source_revision=None):
+    """공개용으로 내보낸 현재 실행을 검증하고 정적 페이지를 만든다."""
+    validate_output(root, output, source_revision)
+    directory = root / PUBLIC_REPLAY_DIR
+    manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    summary = manifest.get('summary', {})
+    if (manifest.get('version') != 1 or manifest.get('file') != 'replay.json.gz'
+            or not re.fullmatch(r'\d{8}T\d{6}', manifest.get('source_run_id', ''))
+            or manifest.get('fire_mode') not in FIRE_LABELS
+            or manifest.get('behavior_mode') not in {'gemma', 'qwen', 'off'}
+            or type(summary.get('count')) is not int or summary['count'] < 1
+            or type(manifest.get('requested_duration_s')) is not int or manifest['requested_duration_s'] < 1
+            or type(manifest.get('payload_bytes')) is not int
+            or not 0 < manifest['payload_bytes'] <= MAX_PAYLOAD_BYTES):
+        raise ValueError('공개 재생 목록의 실행 정보가 올바르지 않습니다.')
+    compressed = (directory / 'replay.json.gz').read_bytes()
+    if len(compressed) != manifest.get('compressed_bytes') or sha(compressed) != manifest.get('compressed_sha256'):
+        raise ValueError('공개 재생 압축 파일의 크기 또는 해시가 다릅니다.')
+    digest, size = hashlib.sha256(), 0
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+        for chunk in iter(partial(stream.read, 1024 * 1024), b''):
+            size += len(chunk)
+            if size > manifest['payload_bytes']:
+                raise ValueError('공개 재생 자료의 해제 크기가 목록과 다릅니다.')
+            digest.update(chunk)
+    if size != manifest['payload_bytes'] or digest.hexdigest() != manifest.get('payload_sha256'):
+        raise ValueError('공개 재생 자료의 해제 크기 또는 해시가 다릅니다.')
+    render_site(root, output, compressed, manifest, source_revision)
+    return manifest
+
+
+def render_site(root, output, compressed, manifest, source_revision):
     write(output,'data/replay.json.gz',compressed)
     write(output,'data/manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
     html=(root/'frontend/gaehwasan.html').read_text(encoding='utf-8').replace('href="/','href="./').replace('src="/','src="./')
@@ -118,13 +167,20 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
     html=html.replace('<title>개화산역 · 페르소나 대피 시뮬레이션</title>','<title>개화산역 · 저장된 대피 시뮬레이션</title>')
     html=html.replace('<h2 class="panel-title">시뮬레이션 설정</h2>',
                       '<h2 class="panel-title">저장된 시뮬레이션</h2>')
-    html=re.sub(r'(<(?:select|button)\b[^>]*\bid="(?:agentCount|fireMode|behaviorMode|behaviorRun)"[^>]*)>',
+    html=re.sub(r'(<(?:select|button)\b[^>]*\bid="(?:agentCount|fireMode|durationSeconds|behaviorMode|behaviorRun)"[^>]*)>',
                 lambda m:m[0] if re.search(r'\bdisabled\b',m[1]) else m[1]+' disabled>',html)
     html=html.replace('<script src="./gaehwasan.js','<script src="./pages_replay.js"></script><script src="./gaehwasan.js')
-    html=html.replace('로컬 Gemma 4 E2B','저장된 개인별 판단')
-    html=re.sub(r'(<select\b[^>]*id="agentCount"[^>]*>).*?(</select>)',r'\g<1><option selected>100</option>\2',html,flags=re.S)
-    html=re.sub(r'(<select\b[^>]*id="fireMode"[^>]*>).*?(</select>)',r'\g<1><option value="fds" selected>5호선 열차 화재</option>\2',html,flags=re.S)
-    html=re.sub(r'<label\b[^>]*for="durationSeconds"[^>]*>.*?</label>\s*<select\b[^>]*id="durationSeconds"[^>]*>.*?</select>','',html,flags=re.S)
+    count = int(manifest['summary']['count'])
+    duration = manifest.get('requested_duration_s', 600)
+    fire_mode = manifest.get('fire_mode', 'fds')
+    behavior = 'off' if manifest.get('behavior_mode') == 'off' else 'gemma'
+    for field, value, label in (
+        ('agentCount', count, f'{count}명'), ('fireMode', fire_mode, FIRE_LABELS[fire_mode]),
+        ('durationSeconds', duration, f'{duration}초'),
+        ('behaviorMode', behavior, '기본 이동' if behavior == 'off' else '저장된 개인별 판단'),
+    ):
+        html = re.sub(rf'(<select\b[^>]*id="{field}"[^>]*>).*?(</select>)',
+                      rf'\g<1><option value="{value}" selected>{label}</option>\2', html, flags=re.S)
     importmap=re.search(r'<script type="importmap">(.*?)</script>',html).group(1)
     security='<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="'+csp(importmap)+'">'
     html=html.replace('<head>','<head>\n  '+security)
@@ -138,13 +194,11 @@ def build(root,output,source_path=None,activation_path=None,source_revision=None
             text+='\nbody[data-static-replay] #behaviorRun{display:none}\n'
         write(output,name,text)
     write(output,'.nojekyll','')
-    info={'source_artifact_sha256':sha(raw),'summary':source['summary'],
-          'read_only':True,'external_services':False}
-    if final:info['source_run_id']=final['run_id']
+    info=pick(manifest, ('source_artifact_sha256', 'summary', 'source_run_id'))
+    info.update(read_only=True, external_services=False)
     if source_revision:
         info['source_revision']=source_revision
     write(output,'build-info.json',json.dumps(info,ensure_ascii=False,indent=2)+'\n')
-    return manifest
 
 
 def build_from_runtime(root,output,source_revision=None):
@@ -179,10 +233,17 @@ def build_from_runtime(root,output,source_revision=None):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,default=ROOT/'public')
-    parser.add_argument('--from-runtime',action='store_true',help='Git의 필수 실행 데이터에서 생성')
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument('--from-runtime', action='store_true', help='기존 영구 보존 결과를 실행 데이터에서 생성')
+    sources.add_argument('--from-public-replay', action='store_true', help='Git의 현재 공개용 재생 자료에서 생성')
     parser.add_argument('--source-revision',help='배포 소스의 Git 커밋 SHA')
     args=parser.parse_args()
-    info=(build_from_runtime(ROOT,args.output.resolve(),args.source_revision) if args.from_runtime else
-          build(ROOT,args.output.resolve(),source_revision=args.source_revision))
+    if args.from_public_replay:
+        builder = build_from_public_replay
+    elif args.from_runtime:
+        builder = build_from_runtime
+    else:
+        builder = build
+    info=builder(ROOT,args.output.resolve(),source_revision=args.source_revision)
     print(json.dumps({'status':'정적 재생 사이트 생성 완료','summary':info['summary'],
                       'download_mb':round(info['compressed_bytes']/1e6,2)},ensure_ascii=False))

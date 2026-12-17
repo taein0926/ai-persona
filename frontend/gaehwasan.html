@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>개화산역 · 페르소나 대피 시뮬레이션</title>
-  <link rel="stylesheet" href="/gaehwasan.css?v=20261216-3d-only-1">
+  <link rel="stylesheet" href="/gaehwasan.css?v=20261217-analytics-6">
   <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
   <link rel="modulepreload" href="/vendor/three/three.module.js">
   <link rel="modulepreload" href="/vendor/three/OrbitControls.js">
@@ -13,16 +13,16 @@
     <aside class="scene-panel" aria-label="실행 설정과 에이전트 목록">
       <h2 class="panel-title">시뮬레이션 설정</h2>
       <section class="settings-block"><form id="stairsForm">
-        <label for="agentCount">대피 인원</label><select id="agentCount"><option value="50">50명</option><option value="100" selected>100명</option><option value="200">200명</option></select>
+        <label for="agentCount">대피 인원</label><select id="agentCount"><option value="50">50명</option><option value="100">100명</option><option value="200" selected>200명</option></select>
         <label for="fireMode">화재 시나리오</label><select id="fireMode"><option value="fds">열차 화재</option><option value="stair_fire">계단 앞 화재</option><option value="off">화재 없음</option></select>
-        <label for="durationSeconds">계산 시간</label><select id="durationSeconds" required><option value="500" selected>500초</option><option value="600">600초</option></select>
-        <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="gemma">로컬 Gemma 4 E2B</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
+        <label for="durationSeconds">계산 시간</label><select id="durationSeconds" required><option value="240" selected>240초</option><option value="500">500초</option><option value="600">600초</option></select>
+        <label for="behaviorMode">상황 판단</label><select id="behaviorMode"><option value="gemma">Gemma 4 E4B (GPU)</option><option value="off">기본 이동</option></select><button id="behaviorRun" type="submit" disabled>시뮬레이션 계산</button>
       </form></section>
       <div id="message" role="status" aria-live="polite">불러오는 중</div>
       <section class="display-settings settings-block" aria-label="화면 표시"><div class="display-settings-body"><label for="fieldMode">표시 항목</label><select id="fieldMode"><option value="volume">입체 연기</option><option value="smoke">평면 연기</option><option value="temperature">온도</option><option value="none">숨기기</option></select><div id="smokeOpacityControls"><label for="smokeOpacity">연기 불투명도</label><input id="smokeOpacity" type="range" min="0" max="1" step="0.05" value="1"><output id="smokeOpacityValue" for="smokeOpacity">100%</output></div></div></section>
       <section class="metrics" id="metrics" aria-label="최종 결과 요약"><div class="result-grid"><div class="result-card"><small>대피 완료</small><strong>—</strong><em>명</em></div><div class="result-card"><small>미완료</small><strong>—</strong><em>명</em></div><div class="result-card"><small>1번 출구</small><strong>—</strong><em>명</em></div><div class="result-card"><small>2번 출구</small><strong>—</strong><em>명</em></div></div></section>
       <section class="agents-panel">
-        <div class="section-title agent-list-heading"><div class="agent-heading-label">에이전트 <span id="agentListCount">100명</span></div><div class="agent-list-actions"><button id="toggleTraitFilters" type="button" popovertarget="agentTraitFilters" aria-label="성향 필터" title="성향 필터"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/></svg></button><select id="agentSort" aria-label="에이전트 정렬" title="번호순 또는 평균 보행 속도 기준 정렬"><option value="number">번호순</option><option value="speed_desc">속도 빠른순</option><option value="speed_asc">속도 느린순</option></select></div></div>
+        <div class="section-title agent-list-heading"><div class="agent-heading-label">에이전트 <span id="agentListCount">—</span></div><div class="agent-list-actions"><button id="toggleTraitFilters" type="button" popovertarget="agentTraitFilters" aria-label="성향 필터" title="성향 필터"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/></svg></button><select id="agentSort" aria-label="에이전트 정렬" title="번호순 또는 목표 이동 속도 기준 정렬"><option value="number">번호순</option><option value="speed_desc">속도 빠른순</option><option value="speed_asc">속도 느린순</option></select></div></div>
         <div id="activeTraitFilters" class="trait-filter-tags" aria-label="적용된 성향 조건" hidden></div>
         <div id="agentTraitFilters" class="trait-filter-popover" popover="auto" aria-label="성향 필터"><div id="traitFilterOptions"></div></div>
         <p id="agentFilterEmpty" class="agent-filter-empty" hidden>조건에 맞는 에이전트가 없습니다.</p>
@@ -30,7 +30,7 @@
       </section>
     </aside>
     <section class="map-panel" aria-label="대피 시뮬레이션 뷰포트">
-      <div class="map-header"><strong>개화산역 대피 시뮬레이션</strong><div class="legend"><span class="legend-item"><span class="dot moving"></span>이동</span><span class="legend-item"><span class="dot overtaking"></span>추월</span><span class="legend-item"><span class="dot slowed"></span>정지·서행·양보</span><span class="legend-item"><span class="dot visibility-blocked"></span>시야 차단</span><span class="legend-item"><span class="dot" style="background:#b91c1c"></span>가스 대피 불능</span></div></div>
+      <div class="map-header"><div class="map-header-title"><strong>개화산역 대피 시뮬레이션</strong><button id="openAnalyticsModal" type="button" class="analytics-trigger" disabled aria-haspopup="dialog" aria-controls="analyticsModal"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg><span>결과 그래프</span></button></div><div class="legend"><span class="legend-item"><span class="dot moving"></span>이동</span><span class="legend-item"><span class="dot overtaking"></span>추월</span><span class="legend-item"><span class="dot slowed"></span>정지·서행·양보</span><span class="legend-item"><span class="dot visibility-blocked"></span>시야 차단</span><span class="legend-item"><span class="dot" style="background:#b91c1c"></span>가스 대피 불능</span></div></div>
       <div class="map-viewport"><div id="map3d" role="group" aria-label="개화산역 입체 지도. 사람을 클릭하면 선택하고 따라갑니다."><div id="map3dStatus" class="map3d-status" role="status">입체 지도를 불러오는 중입니다.</div></div><div class="map-tools"><button id="zoomFit" aria-label="처음 시점으로 돌아가기">처음 시점 ↺</button></div></div>
       <div class="playback"><button id="play" disabled aria-label="재생">▶</button><button id="reset" disabled aria-label="처음으로">↺</button><time id="clock">0.0초</time><input id="time" type="range" aria-label="재생 시각" min="0" max="270" step="any" value="0" disabled><span id="endTime">—</span><select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option><option value="10">10×</option></select></div>
       <div class="live-stats" id="liveStats"><span>대피 전 <b>—명</b></span><span>대피중 <b>—명</b></span><span>대피 완료 <b>—명</b></span><span>대피 불능 <b>—명</b></span></div>
@@ -41,6 +41,31 @@
       </div>
     </aside>
   </main>
-  <script src="/gaehwasan.js?v=20261216-3d-only-1"></script><script src="/private_inspector.js?v=20261109-history-open-1"></script><script src="/station_viewer.js?v=20261216-3d-only-1"></script><script type="module" id="station3dScript" src="/gaehwasan3d.js?v=20261216-3d-only-1"></script>
+  <dialog id="analyticsModal" class="analytics-modal" aria-labelledby="analyticsModalTitle">
+    <div class="analytics-modal-shell">
+      <div class="analytics-modal-header">
+        <div class="analytics-title-group">
+          <h2 id="analyticsModalTitle">대피 결과 분석 그래프</h2>
+          <p id="analyticsModalSubtitle" class="analytics-subtitle">결과 데이터를 불러오는 중입니다.</p>
+        </div>
+        <button id="closeAnalyticsModal" type="button" class="analytics-close" aria-label="닫기"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="analytics-toolbar">
+        <div class="analytics-tabs" role="tablist" aria-label="분석 항목">
+          <button type="button" class="analytics-tab" role="tab" data-analytics-tab="traits" aria-selected="true">성향 (6종)</button>
+          <button type="button" class="analytics-tab" role="tab" data-analytics-tab="familiarity" aria-selected="false">역사 친숙도</button>
+          <button type="button" class="analytics-tab" role="tab" data-analytics-tab="sex" aria-selected="false">성별</button>
+          <button type="button" class="analytics-tab" role="tab" data-analytics-tab="age" aria-selected="false">연령대</button>
+        </div>
+        <div class="analytics-metric-toggle" role="group" aria-label="차트 보기 기준">
+          <button type="button" class="analytics-metric-btn" data-analytics-metric="pct" aria-pressed="true">구간 탈출 비율 (%)</button>
+          <button type="button" class="analytics-metric-btn" data-analytics-metric="cumulative" aria-pressed="false">누적 탈출 비율 (%)</button>
+        </div>
+      </div>
+      <div id="analyticsModalBody" class="analytics-modal-body"></div>
+      <div id="analyticsTooltip" class="analytics-tooltip" hidden></div>
+    </div>
+  </dialog>
+  <script src="/gaehwasan.js?v=20261216-3d-only-1"></script><script src="/private_inspector.js?v=20261217-public-replay-1"></script><script src="/station_viewer.js?v=20261217-public-replay-1"></script><script type="module" id="station3dScript" src="/gaehwasan3d.js?v=20261216-3d-only-1"></script>
 </body>
 </html>

@@ -103,7 +103,7 @@ function agentClassificationEvidence(agent,opened){
   for(const [name,label] of Object.entries(traitNames)){
     body.append(el('strong',{},label),el('p',{},agent.experimental_profile?.traits?.[name]?.assumption||'근거 요약이 없습니다.'));
   }
-  for(const [key,label] of [['response_tendency','대피 반응 시간'],['speed_tendency','평균 보행 속도']]){
+  for(const [key,label] of [['response_tendency','대피 반응 시간'],['speed_tendency','목표 이동 속도']]){
     body.append(el('strong',{},label),el('p',{},agent.mapping?.reasoning_summary?.[key]||'근거 요약이 없습니다.'));
   }
   const familiarity=agent.mapping?.familiarity||agent.familiarity;
@@ -133,12 +133,12 @@ function drawPrivateInspector(){
   const opened=new Set([...currentBox.querySelectorAll('details[open][data-section]')].map(n=>n.dataset.section));
   const badge=$('selectedMotionStatus');if(badge){badge.textContent=state.hasResults?visual.label:'계산 대기';badge.style.color=visual.color;badge.style.background=visual.color+'18';badge.style.borderColor=visual.color+'55';}
   box.append(agentTraitOverview(a));
-  const movement=el('table',{class:'agent-movement-facts','aria-label':'대피 반응 시간과 평균 보행 속도, 역사 친숙도'}),rows=el('tbody');
+  const movement=el('table',{class:'agent-movement-facts','aria-label':'대피 반응 시간과 목표 이동 속도, 역사 친숙도'}),rows=el('tbody');
   const familiarity=a.mapping?.familiarity||a.familiarity;
   const familiarityLabel=a.classification_pending?'계산 대기':{first_visit:'초행',familiar:'구조에 익숙함',limited:'제한적 구조 지식'}[familiarity?.level]||'—';
   const reaction=Number.isFinite(a.pre_movement_s)?`${a.pre_movement_s.toFixed(2)}초`:'계산 대기';
   const speed=Number.isFinite(a.desired_speed_mps)?`${a.desired_speed_mps.toFixed(2)}m/s`:'계산 대기';
-  for(const [label,value] of [['대피 반응 시간',reaction],['평균 보행 속도',speed],['역사 친숙도',familiarityLabel]]){
+  for(const [label,value] of [['대피 반응 시간',reaction],['목표 이동 속도',speed],['역사 친숙도',familiarityLabel]]){
     const row=el('tr');row.append(el('th',{scope:'row'},label),el('td',{},value));rows.append(row);
   }
   movement.append(rows);box.append(movement);
