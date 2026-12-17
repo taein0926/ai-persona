@@ -20,6 +20,11 @@ public/
 .codex-finalizer/
 .pptx-build/
 
+# 이전 버전 문서와 분석 자료의 로컬 보관본입니다.
+/docs/analysis/
+/docs/archive/20261103/
+/docs/current-result.md
+
 # 참고 이미지, 도면, 발표 자료는 로컬에만 보관합니다.
 *.png
 *.jpg
