@@ -398,8 +398,8 @@ function showResults(data) {
   const mapOnlyPreview = !!(data.artifact_status?.preview_only && data.artifact_status?.skip_stale_summary);
   if (mapOnlyPreview) {
     playbackFrame = null; state.liveStatsKey = null; resetPrivatePlayback(data);
-    stop(); state.data = { ...data, agents: [] }; state.hasResults = false; state.time = 0; state.inspectorKey = null;
-    state.dirty = false; updateCalculationMessage(); buildMap();
+    stop(); state.hasResults = false; state.time = 0; state.inspectorKey = null;
+    state.dirty = false; updateCalculationMessage();
     return;
   }
   playbackFrame=null;state.liveStatsKey=null;resetPrivatePlayback(data);

@@ -110,7 +110,7 @@ test('결과 그래프 기본 모드는 구간 탈출 비율이며 HTML 토글 �
   const tAge=htmlText.indexOf('data-analytics-tab="age"');
   const tFam=htmlText.indexOf('data-analytics-tab="familiarity"');
   assert.ok(tTraits>=0&&tSex>tTraits&&tAge>tSex&&tFam>tAge);
-  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-model-and-100-2'));
+  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-model-and-100-3'));
 });
 
 test('첫 탈출 직전부터 마지막 탈출 직후까지 X축을 자동 확대하고 짧은 실행은 전체 구간을 표시한다',()=>{

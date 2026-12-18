@@ -266,7 +266,7 @@ function buildSelection() {
   for(const child of [...selectionScene.children]){selectionScene.remove(child);child.traverse(n=>{n.geometry?.dispose();n.material?.map?.dispose();n.material?.dispose();});}
   selectionBody=new THREE.Group();selectionScene.add(selectionBody);
   const template=people.values().next().value;
-  for(const source of template.children){
+  if(template)for(const source of template.children){
     const outline=new THREE.Mesh(source.geometry.clone(),new THREE.MeshBasicMaterial({color:0xffd56b,side:THREE.BackSide}));
     outline.position.copy(source.position);outline.scale.setScalar(1.16);outline.renderOrder=1;selectionBody.add(outline);
     const body=new THREE.Mesh(source.geometry.clone(),new THREE.MeshBasicMaterial({color:0x138eff}));
@@ -456,6 +456,7 @@ api.init = result => {
     } catch(error) {setStatus('3D 지도를 열 수 없습니다: WebGL 렌더러 초기화에 실패했습니다. ('+(error?.message||'원인 불명')+')',true);console.warn(error);return;}
   }
   try {
+    api.ready=true;
     data=result;
     const nextKey=`${result.scenario_hash||result.scenario?.id||'default'}:${result.agents.map(a=>a.agent_id).join(',')}`;
     if(root&&builtSceneKey===nextKey){
