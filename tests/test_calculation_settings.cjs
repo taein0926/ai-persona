@@ -90,6 +90,11 @@ test('결과 그래프 기본 모드는 구간 탈출 비율이며 HTML 토글 �
   const pctIdx=htmlText.indexOf('data-analytics-metric="pct" aria-pressed="true"');
   const cumIdx=htmlText.indexOf('data-analytics-metric="cumulative" aria-pressed="false"');
   assert.ok(pctIdx>=0&&cumIdx>pctIdx);
+  const tTraits=htmlText.indexOf('data-analytics-tab="traits"');
+  const tSex=htmlText.indexOf('data-analytics-tab="sex"');
+  const tAge=htmlText.indexOf('data-analytics-tab="age"');
+  const tFam=htmlText.indexOf('data-analytics-tab="familiarity"');
+  assert.ok(tTraits>=0&&tSex>tTraits&&tAge>tSex&&tFam>tAge);
   assert.ok(htmlText.includes('/station_viewer.js?v=20261218-interval-default-1'));
 });
 
