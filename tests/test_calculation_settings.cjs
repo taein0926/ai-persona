@@ -36,6 +36,21 @@ test('로컬 저장 결과에서도 지원하는 시나리오는 계산할 수 �
   state.data.scenario.station_slug='unrecognized';assert.equal(context.calculationEnabled(),false);
 });
 
+test('개화산역 100명 선택 시 30m 이격 통제 인구를 연결하고 정적 다중 재생 모드에서 계산 버튼을 활성화한다',()=>{
+  const payload=fixture('fds');
+  assert.equal(payload.population_id,'200_normal_evac');
+  const controls100={fireMode:{value:'fds'},agentCount:{value:'100'},durationSeconds:{value:'240'},behaviorMode:{value:'gemma'}};
+  const ctx100={document:{body:{dataset:{station:'gaehwasan'}},querySelectorAll:()=>[]},$:id=>controls100[id]};
+  vm.createContext(ctx100);
+  vm.runInContext(source.slice(source.indexOf('function calculationSettings()'),source.indexOf('function customStationReplay()')),ctx100);
+  assert.equal(ctx100.calculationSettings().population_id,'100_stair_offset_30m_25');
+
+  const multiCtx={state:{data:{scenario:{station_slug:'gaehwasan'},summary:{count:200},calculation_available:false}},document:{body:{dataset:{station:'gaehwasan',staticReplay:'true',staticMultiReplay:'true'}}}};
+  vm.createContext(multiCtx);
+  vm.runInContext(source.slice(source.indexOf('function customStationReplay()'),source.indexOf('function updateCalculationMessage()')),multiCtx);
+  assert.equal(multiCtx.calculationEnabled(),true);
+});
+
 test('Gemma를 지원하는 API에는 새 옵션명만 보낸다',async()=>{
   const calls=[];const response={status:202};
   const context={fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return response;}};
@@ -95,7 +110,7 @@ test('결과 그래프 기본 모드는 구간 탈출 비율이며 HTML 토글 �
   const tAge=htmlText.indexOf('data-analytics-tab="age"');
   const tFam=htmlText.indexOf('data-analytics-tab="familiarity"');
   assert.ok(tTraits>=0&&tSex>tTraits&&tAge>tSex&&tFam>tAge);
-  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-interval-default-1'));
+  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-model-and-100-1'));
 });
 
 test('첫 탈출 직전부터 마지막 탈출 직후까지 X축을 자동 확대하고 짧은 실행은 전체 구간을 표시한다',()=>{

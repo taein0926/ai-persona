@@ -172,3 +172,51 @@ def test_current_public_replay_uses_saved_run_settings_and_checks_payload(tmp_pa
     with pytest.raises(ValueError, match='해제 크기 또는 해시'):
         build_from_public_replay(root, tmp_path / 'rejected')
     assert not (tmp_path / 'rejected').exists()
+
+
+def test_public_replay_supports_alternate_agent_count_and_checks_its_integrity(tmp_path):
+    root, _, _ = fixture(tmp_path)
+    bundle = root / 'runtime/pages'
+    bundle.mkdir(parents=True)
+    out = tmp_path / 'site'
+    primary = recorded()
+    primary['behavior'] = {'mode': 'gemma', 'model': 'gemma4:e4b-it-q8_0'}
+    primary_payload = json.dumps(primary).encode()
+    primary_gz = gzip.compress(primary_payload)
+    manifest = replay_manifest(primary_gz, primary_payload, primary['summary'], 'a' * 64, primary['implementation_sha256'])
+    manifest.update(source_run_id='20261217T012308', fire_mode='fds', behavior_mode='gemma',
+                    behavior_model='gemma4:e4b-it-q8_0', requested_duration_s=240)
+
+    alt = recorded()
+    alt['summary'] = {'count': 2, 'completed_count': 2, 'total_time_s': 3.125}
+    alt['agents'] = [alt['agents'][0], {**alt['agents'][0], 'agent_id': 2}]
+    alt['behavior'] = {'mode': 'gemma', 'model': 'gemma4:e4b-it-q8_0'}
+    alt_payload = json.dumps(alt).encode()
+    alt_gz = gzip.compress(alt_payload)
+    alt_manifest = replay_manifest(alt_gz, alt_payload, alt['summary'], 'c' * 64, alt['implementation_sha256'])
+    alt_manifest.update(file='replay_2.json.gz', source_run_id='20261218T003412', fire_mode='fds',
+                        behavior_mode='gemma', behavior_model='gemma4:e4b-it-q8_0', requested_duration_s=240)
+    manifest['alternates'] = [alt_manifest]
+
+    (bundle / 'replay.json.gz').write_bytes(primary_gz)
+    (bundle / 'replay_2.json.gz').write_bytes(alt_gz)
+    (bundle / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    build_from_public_replay(root, out, 'd' * 40)
+
+    validate_public_files(out)
+    assert (out / 'data/replay_2.json.gz').read_bytes() == alt_gz
+    html = (out / 'index.html').read_text(encoding='utf-8')
+    assert 'data-static-multi-replay="true"' in html
+    assert '<h2 class="panel-title">시뮬레이션 설정</h2>' in html
+    assert '<select id="agentCount"><option value="1" selected>1명</option><option value="2">2명</option></select>' in html
+    assert '<option value="gemma" selected>gemma4:e4b-it-q8_0</option>' in html
+    assert ':not([data-static-multi-replay]) #behaviorRun{display:none}' in (out / 'gaehwasan.css').read_text(encoding='utf-8')
+
+    (out / 'data/replay_999.json.gz').write_bytes(alt_gz)
+    with pytest.raises(ValueError, match='허용 목록'):
+        validate_public_files(out)
+    (out / 'data/replay_999.json.gz').unlink()
+
+    (bundle / 'replay_2.json.gz').write_bytes(alt_gz + b'x')
+    with pytest.raises(ValueError, match='크기 또는 해시'):
+        build_from_public_replay(root, tmp_path / 'rejected-alt')

@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __package__:
-    from .build_pages import PUBLISHED_FILES, ROOT
+    from .build_pages import ALTERNATE_REPLAY_RE, PUBLISHED_FILES, ROOT
 else:
-    from build_pages import PUBLISHED_FILES, ROOT
+    from build_pages import ALTERNATE_REPLAY_RE, PUBLISHED_FILES, ROOT
 
 
 def validate_public_files(site):
@@ -20,7 +20,16 @@ def validate_public_files(site):
         if path.is_symlink():
             raise ValueError('공개 폴더에 심볼릭 링크를 포함할 수 없습니다.')
         if path.is_file():files.add(path.relative_to(site).as_posix())
-    if files!=PUBLISHED_FILES:
+    expected=set(PUBLISHED_FILES)
+    manifest_path=site/'data/manifest.json'
+    if manifest_path.is_file():
+        manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
+        for alt in manifest.get('alternates',[]):
+            alt_file=alt.get('file','') if isinstance(alt,dict) else ''
+            if not ALTERNATE_REPLAY_RE.fullmatch(alt_file):
+                raise ValueError('공개 재생 목록의 보조 파일 이름이 올바르지 않습니다.')
+            expected.add(f'data/{alt_file}')
+    if files!=expected:
         raise ValueError('공개 파일 목록이 허용 목록과 다릅니다.')
 
 

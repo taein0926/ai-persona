@@ -23,5 +23,36 @@
   "source_run_id": "20261217T012308",
   "fire_mode": "fds",
   "behavior_mode": "gemma",
-  "requested_duration_s": 240
+  "requested_duration_s": 240,
+  "behavior_model": "gemma4:e4b-it-q8_0",
+  "alternates": [
+    {
+      "version": 1,
+      "file": "replay_100.json.gz",
+      "summary": {
+        "count": 100,
+        "all_evacuated": false,
+        "completed_count": 98,
+        "incapacitated_count": 0,
+        "total_time_s": 240.0,
+        "mean_wait_s": 0.6745000000000004,
+        "exit_split": {
+          "E_1_out": 33,
+          "E_2_out": 65
+        }
+      },
+      "source_artifact_sha256": "97ad491613b029f4919e17378bf5407b7a67ba3c77f947579a350c2a7682322f",
+      "source_implementation_sha256": "d95125e29d0d9a522830540bbc8b0a11026d35509076b2561212421ff8571c61",
+      "payload_bytes": 55787046,
+      "payload_sha256": "b6531c85adfbcbee54d8dd3f53fa7c5130b95cc839bdcd99ffa00c2be96ca2cd",
+      "compressed_bytes": 11973270,
+      "compressed_sha256": "1267ca469c4ededa9c6e1f11ff3acfe8ca2e19815d3b1dd00345e03e8a060e2b",
+      "notice": "저장된 계산의 시간·좌표·연기·가스·판단 시점을 유지한 재생용 자료입니다.",
+      "source_run_id": "20261218T003412",
+      "fire_mode": "fds",
+      "behavior_mode": "gemma",
+      "behavior_model": "gemma4:e4b-it-q8_0",
+      "requested_duration_s": 240
+    }
+  ]
 }

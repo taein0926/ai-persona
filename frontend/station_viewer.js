@@ -359,7 +359,7 @@ function calculationSettings() {
     settings.scenario_id=$('fireMode').value==='stair_fire'?'gaehwasan_stair_fire':'gaehwasan';
     settings.duration_s=Number($('durationSeconds').value);
     settings.profile_method='full_persona_v4';
-    settings.population_id='200_normal_evac';
+    settings.population_id=(settings.scenario_id==='gaehwasan'&&settings.agent_count===100)?'100_stair_offset_30m_25':'200_normal_evac';
     settings.enable_overtaking=true;
   }
   return settings;
@@ -376,7 +376,8 @@ function customStationReplay() {
     !!state.data.scenario?.station_slug&&state.data.scenario.station_slug!=='gaehwasan';
 }
 function calculationEnabled(){
-  if(document.body.dataset.staticReplay==='true'||state.data?.scenario.simulation_enabled===false)return false;
+  if(document.body.dataset.staticReplay==='true')return document.body.dataset.staticMultiReplay==='true';
+  if(state.data?.scenario.simulation_enabled===false)return false;
   if(document.body.dataset.station==='gaehwasan')return !customStationReplay()||state.data.scenario.station_slug==='gaehwasan_stair_fire';
   return state.data?.calculation_available!==false;
 }
@@ -389,7 +390,8 @@ function updateCalculationMessage() {
   if(state.data?.artifact_status?.audit_review)notices.push(state.data.artifact_status.audit_review_reason==='movement_stall'?'이동 정체 검토 필요':'계산 결과 검토 필요');
   if(fallbackCount)notices.push(`대체 판단 ${fallbackCount}건 포함`);
   $('message').className = '';
-  $('message').textContent = previewOnly?'역사 지도 표시 완료 · 재생 데이터 불러오는 중':state.dirty?'설정 변경됨 · 새 결과로 계산할 수 있습니다':savedReplay?`저장 결과 재생${notices.length?' · '+notices.join(' · '):''}`:state.hasResults?'':$('behaviorRun').disabled?'계산 사용 불가':'계산 준비';
+  const dirtyText=document.body.dataset.staticMultiReplay==='true'?'설정 변경됨 · 시뮬레이션 계산으로 저장 결과를 전환할 수 있습니다':'설정 변경됨 · 새 결과로 계산할 수 있습니다';
+  $('message').textContent = previewOnly?'역사 지도 표시 완료 · 재생 데이터 불러오는 중':state.dirty?dirtyText:savedReplay?`저장 결과 재생${notices.length?' · '+notices.join(' · '):''}`:state.hasResults?'':$('behaviorRun').disabled?'계산 사용 불가':'계산 준비';
   $('message').title = previewOnly?'역사 구조를 먼저 표시하고 저장된 이동·연기·판단 기록을 불러오고 있습니다.':customStationReplay()?state.data.scenario.fire?.notice||state.data.scenario.name:state.dirty?'':savedReplay?'선택한 설정으로 계산해 저장한 결과입니다. 저장된 이동·연기·판단 기록을 재생합니다.':state.data?.backend_notice||'';
 }
 function showResults(data) {
@@ -430,6 +432,9 @@ function showResults(data) {
   if(summary){
     const mode=data.behavior?.mode||'off';
     $('behaviorMode').value=['gemma','qwen'].includes(mode)?(document.body.dataset.station==='gaehwasan'?'gemma':'qwen'):mode;
+    const gemmaOption=$('behaviorMode')?.querySelector('option[value="gemma"], option[value="qwen"]');
+    if(gemmaOption&&data.behavior?.model)gemmaOption.textContent=data.behavior.model;
+    if($('behaviorMode'))$('behaviorMode').title=$('behaviorMode').selectedOptions[0]?.textContent||'';
   }
   $('agentCount').value=String(data.agents.length);
   if(summary)$('fireMode').value=data.fire?.enabled||data.fire?.metadata?.fire?(data.scenario.station_slug==='gaehwasan_stair_fire'?'stair_fire':'fds'):'off';
@@ -502,18 +507,21 @@ async function waitForSavedRun(job,seconds){
 async function load(payload) {
   if(payload&&!calculationEnabled()){updateCalculationMessage();return;}
   if(payload&&document.body.dataset.station==='gaehwasan'&&state.hasResults&&
-      state.resultSettings===JSON.stringify(payload)&&/^[0-9]{8}T[0-9]{6}$/.test(new URL(location.href).searchParams.get('result')||'')){
+      state.resultSettings===JSON.stringify(payload)&&(document.body.dataset.staticMultiReplay==='true'||/^[0-9]{8}T[0-9]{6}$/.test(new URL(location.href).searchParams.get('result')||''))){
     seekToTime(0);updateCalculationMessage();openAnalyticsModal();return;
   }
   const running=new URL(location.href).searchParams.get('running');
   const resumed=!payload&&document.body.dataset.station==='gaehwasan'&&/^[0-9]{8}T[0-9]{6}$/.test(running||'');
-  if(payload||resumed)for(const input of $('stairsForm').querySelectorAll('input,select'))input.disabled=true;
+  const lockedInputs=(payload||resumed)?[...$('stairsForm').querySelectorAll('input,select')].filter(input=>!input.disabled):[];
+  for(const input of lockedInputs)input.disabled=true;
   $('behaviorRun').disabled = true;
   stop(); ($('run')||{}).disabled = true; $('message').className = ''; $('message').title=''; $('message').textContent = payload?'계산 중':'불러오는 중';
   try {
     if(document.body.dataset.staticReplay==='true'){
-      if(payload)throw new Error('이 페이지는 저장된 결과를 재생합니다.');
-      showResults(await loadPublishedReplay());
+      if(payload&&document.body.dataset.staticMultiReplay!=='true')throw new Error('이 페이지는 저장된 결과를 재생합니다.');
+      if(payload)$('message').textContent='저장 결과 불러오는 중';
+      showResults(await loadPublishedReplay(payload||null));
+      if(payload&&state.hasResults)openAnalyticsModal();
       return;
     }
     const station=document.body.dataset.station||'gaehwasan';
@@ -563,11 +571,11 @@ async function load(payload) {
     showResults(data);
     if((payload||resumed)&&state.hasResults)openAnalyticsModal();
   } catch (error) {$('message').className = 'error'; $('message').textContent = error.message; $('behaviorRun').disabled = !calculationEnabled(); if (state.data) ($('run')||{}).disabled = !calculationEnabled();}
-  finally {if(payload||resumed)for(const input of $('stairsForm').querySelectorAll('input,select'))input.disabled=false;}
+  finally {for(const input of lockedInputs)input.disabled=false;}
 }
 $('stairsForm').addEventListener('submit', event => {
   event.preventDefault();
-  if(document.body.dataset.staticReplay==='true')return;
+  if(document.body.dataset.staticReplay==='true'&&document.body.dataset.staticMultiReplay!=='true')return;
   load(calculationSettings());
 });
 $('stairsForm').addEventListener('input', updateCalculationMessage);

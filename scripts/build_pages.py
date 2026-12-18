@@ -29,8 +29,15 @@ FRONTEND_ASSETS = ('gaehwasan.js','gaehwasan3d.js','station_viewer.js','private_
     'gaehwasan.css','station_base.css','pages_replay.js')
 ASSETS = (*FRONTEND_ASSETS,'vendor/three/three.module.js',
     'vendor/three/three.core.js','vendor/three/OrbitControls.js','vendor/three/LICENSE')
+ALTERNATE_REPLAY_RE = re.compile(r'^replay_\d+\.json\.gz$')
 PUBLISHED_FILES = {*ASSETS,'index.html','data/replay.json.gz','data/manifest.json','.nojekyll',
     'build-info.json'}
+
+
+def allowed_public_file(name):
+    return name in PUBLISHED_FILES or (
+        name.startswith('data/') and bool(ALTERNATE_REPLAY_RE.fullmatch(name[5:]))
+    )
 
 
 def sha(content):
@@ -74,7 +81,7 @@ def csp(importmap=None):
 
 
 def write(root,name,content):
-    if name not in PUBLISHED_FILES:raise ValueError('허용하지 않은 공개 파일입니다.')
+    if not allowed_public_file(name):raise ValueError('허용하지 않은 공개 파일입니다.')
     target=root/name
     target.parent.mkdir(parents=True,exist_ok=True)
     if isinstance(content,bytes):target.write_bytes(content)
@@ -88,7 +95,7 @@ def validate_output(root, output, source_revision):
     if output.exists():
         for path in output.rglob('*'):
             name=path.relative_to(output)
-            if path.is_file() and '.git' not in name.parts and name.as_posix() not in PUBLISHED_FILES:
+            if path.is_file() and '.git' not in name.parts and not allowed_public_file(name.as_posix()):
                 raise ValueError(f'배포 폴더에 허용하지 않은 파일이 있습니다: {name}')
 
 
@@ -127,58 +134,100 @@ def replay_manifest(compressed, payload, summary, artifact_sha256, implementatio
         'notice':'저장된 계산의 시간·좌표·연기·가스·판단 시점을 유지한 재생용 자료입니다.'}
 
 
-def build_from_public_replay(root, output, source_revision=None):
-    """공개용으로 내보낸 현재 실행을 검증하고 정적 페이지를 만든다."""
-    validate_output(root, output, source_revision)
-    directory = root / PUBLIC_REPLAY_DIR
-    manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
-    summary = manifest.get('summary', {})
-    if (manifest.get('version') != 1 or manifest.get('file') != 'replay.json.gz'
-            or not re.fullmatch(r'\d{8}T\d{6}', manifest.get('source_run_id', ''))
-            or manifest.get('fire_mode') not in FIRE_LABELS
-            or manifest.get('behavior_mode') not in {'gemma', 'qwen', 'off'}
+def validate_replay_entry(entry, compressed, expected_file=None):
+    summary = entry.get('summary', {})
+    filename = entry.get('file', '')
+    valid_file = (filename == expected_file) if expected_file else (
+        filename == 'replay.json.gz' or bool(ALTERNATE_REPLAY_RE.fullmatch(filename))
+    )
+    if (not valid_file
+            or not re.fullmatch(r'\d{8}T\d{6}', entry.get('source_run_id', ''))
+            or entry.get('fire_mode') not in FIRE_LABELS
+            or entry.get('behavior_mode') not in {'gemma', 'qwen', 'off'}
             or type(summary.get('count')) is not int or summary['count'] < 1
-            or type(manifest.get('requested_duration_s')) is not int or manifest['requested_duration_s'] < 1
-            or type(manifest.get('payload_bytes')) is not int
-            or not 0 < manifest['payload_bytes'] <= MAX_PAYLOAD_BYTES):
+            or type(entry.get('requested_duration_s')) is not int or entry['requested_duration_s'] < 1
+            or type(entry.get('payload_bytes')) is not int
+            or not 0 < entry['payload_bytes'] <= MAX_PAYLOAD_BYTES):
         raise ValueError('공개 재생 목록의 실행 정보가 올바르지 않습니다.')
-    compressed = (directory / 'replay.json.gz').read_bytes()
-    if len(compressed) != manifest.get('compressed_bytes') or sha(compressed) != manifest.get('compressed_sha256'):
+    if len(compressed) != entry.get('compressed_bytes') or sha(compressed) != entry.get('compressed_sha256'):
         raise ValueError('공개 재생 압축 파일의 크기 또는 해시가 다릅니다.')
     digest, size = hashlib.sha256(), 0
     with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
         for chunk in iter(partial(stream.read, 1024 * 1024), b''):
             size += len(chunk)
-            if size > manifest['payload_bytes']:
+            if size > entry['payload_bytes']:
                 raise ValueError('공개 재생 자료의 해제 크기가 목록과 다릅니다.')
             digest.update(chunk)
-    if size != manifest['payload_bytes'] or digest.hexdigest() != manifest.get('payload_sha256'):
+    if size != entry['payload_bytes'] or digest.hexdigest() != entry.get('payload_sha256'):
         raise ValueError('공개 재생 자료의 해제 크기 또는 해시가 다릅니다.')
-    render_site(root, output, compressed, manifest, source_revision)
+
+
+def build_from_public_replay(root, output, source_revision=None):
+    """공개용으로 내보낸 현재 실행을 검증하고 정적 페이지를 만든다."""
+    validate_output(root, output, source_revision)
+    directory = root / PUBLIC_REPLAY_DIR
+    manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    if manifest.get('version') != 1:
+        raise ValueError('공개 재생 목록의 실행 정보가 올바르지 않습니다.')
+    compressed = (directory / 'replay.json.gz').read_bytes()
+    validate_replay_entry(manifest, compressed, expected_file='replay.json.gz')
+    alternate_blobs = {}
+    seen_counts = {manifest['summary']['count']}
+    for alt in manifest.get('alternates', []):
+        if not isinstance(alt, dict):
+            raise ValueError('공개 재생 목록의 실행 정보가 올바르지 않습니다.')
+        alt_file = alt.get('file', '')
+        if not ALTERNATE_REPLAY_RE.fullmatch(alt_file) or alt_file in alternate_blobs:
+            raise ValueError('공개 재생 목록의 실행 정보가 올바르지 않습니다.')
+        alt_bytes = (directory / alt_file).read_bytes()
+        validate_replay_entry(alt, alt_bytes)
+        if alt['summary']['count'] in seen_counts:
+            raise ValueError('공개 재생 목록의 인원 구성이 중복되었습니다.')
+        seen_counts.add(alt['summary']['count'])
+        alternate_blobs[alt_file] = alt_bytes
+    render_site(root, output, compressed, manifest, source_revision, alternate_blobs=alternate_blobs)
     return manifest
 
 
-def render_site(root, output, compressed, manifest, source_revision):
+def render_site(root, output, compressed, manifest, source_revision, alternate_blobs=None):
     write(output,'data/replay.json.gz',compressed)
+    for alt_file, alt_bytes in (alternate_blobs or {}).items():
+        write(output,f'data/{alt_file}',alt_bytes)
     write(output,'data/manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
     html=(root/'frontend/gaehwasan.html').read_text(encoding='utf-8').replace('href="/','href="./').replace('src="/','src="./')
     html=html.replace('"three":"/vendor/','"three":"./vendor/')
-    html=html.replace('data-station="gaehwasan"','data-station="gaehwasan" data-static-replay="true"')
+    has_alternates=bool(manifest.get('alternates'))
+    static_attrs='data-static-replay="true" data-static-multi-replay="true"' if has_alternates else 'data-static-replay="true"'
+    html=html.replace('data-station="gaehwasan"',f'data-station="gaehwasan" {static_attrs}')
     html=html.replace('<title>개화산역 · 페르소나 대피 시뮬레이션</title>','<title>개화산역 · 저장된 대피 시뮬레이션</title>')
-    html=html.replace('<h2 class="panel-title">시뮬레이션 설정</h2>',
-                      '<h2 class="panel-title">저장된 시뮬레이션</h2>')
-    html=re.sub(r'(<(?:select|button)\b[^>]*\bid="(?:agentCount|fireMode|durationSeconds|behaviorMode|behaviorRun)"[^>]*)>',
+    if not has_alternates:
+        html=html.replace('<h2 class="panel-title">시뮬레이션 설정</h2>',
+                          '<h2 class="panel-title">저장된 시뮬레이션</h2>')
+    disabled_ids='fireMode|durationSeconds|behaviorMode|behaviorRun' if has_alternates else 'agentCount|fireMode|durationSeconds|behaviorMode|behaviorRun'
+    html=re.sub(rf'(<(?:select|button)\b[^>]*\bid="(?:{disabled_ids})"[^>]*)>',
                 lambda m:m[0] if re.search(r'\bdisabled\b',m[1]) else m[1]+' disabled>',html)
     html=html.replace('<script src="./gaehwasan.js','<script src="./pages_replay.js"></script><script src="./gaehwasan.js')
     count = int(manifest['summary']['count'])
     duration = manifest.get('requested_duration_s', 600)
     fire_mode = manifest.get('fire_mode', 'fds')
     behavior = 'off' if manifest.get('behavior_mode') == 'off' else 'gemma'
-    for field, value, label in (
-        ('agentCount', count, f'{count}명'), ('fireMode', fire_mode, FIRE_LABELS[fire_mode]),
+    behavior_label = '기본 이동' if behavior == 'off' else (manifest.get('behavior_model') or ('gemma4:e4b-it-q8_0' if has_alternates else '저장된 개인별 판단'))
+    if has_alternates:
+        counts = sorted({count, *(int(alt['summary']['count']) for alt in manifest.get('alternates', []))})
+        agent_options = ''.join(
+            f'<option value="{c}"{" selected" if c == count else ""}>{c}명</option>'
+            for c in counts
+        )
+        html = re.sub(r'(<select\b[^>]*id="agentCount"[^>]*>).*?(</select>)',
+                      rf'\g<1>{agent_options}\2', html, flags=re.S)
+    field_specs = [
+        ('fireMode', fire_mode, FIRE_LABELS[fire_mode]),
         ('durationSeconds', duration, f'{duration}초'),
-        ('behaviorMode', behavior, '기본 이동' if behavior == 'off' else '저장된 개인별 판단'),
-    ):
+        ('behaviorMode', behavior, behavior_label),
+    ]
+    if not has_alternates:
+        field_specs.insert(0, ('agentCount', count, f'{count}명'))
+    for field, value, label in field_specs:
         html = re.sub(rf'(<select\b[^>]*id="{field}"[^>]*>).*?(</select>)',
                       rf'\g<1><option value="{value}" selected>{label}</option>\2', html, flags=re.S)
     importmap=re.search(r'<script type="importmap">(.*?)</script>',html).group(1)
@@ -191,10 +240,12 @@ def render_site(root, output, compressed, manifest, source_revision):
         text=text.replace("'/station_base.css'","'./station_base.css'")
         text=text.replace("from '/vendor/three/","from './vendor/three/")
         if name=='gaehwasan.css':
-            text+='\nbody[data-static-replay] #behaviorRun{display:none}\n'
+            text+='\nbody[data-static-replay]:not([data-static-multi-replay]) #behaviorRun{display:none}\n'
         write(output,name,text)
     write(output,'.nojekyll','')
     info=pick(manifest, ('source_artifact_sha256', 'summary', 'source_run_id'))
+    if has_alternates:
+        info['alternate_run_ids'] = [alt['source_run_id'] for alt in manifest['alternates']]
     info.update(read_only=True, external_services=False)
     if source_revision:
         info['source_revision']=source_revision
