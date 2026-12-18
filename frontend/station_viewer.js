@@ -672,6 +672,21 @@ function analyticsDurationSeconds(data) {
     Number(data?.termination?.requested_duration_s || data?.replay_duration_s || data?.summary?.total_time_s || 600)
   );
 }
+function analyticsChartStartSeconds(agentsOrSeries, duration) {
+  let minEvac = Infinity;
+  for (const item of agentsOrSeries || []) {
+    if (Array.isArray(item?.evacTimes)) {
+      if (item.evacTimes.length && Number.isFinite(item.evacTimes[0])) {
+        minEvac = Math.min(minEvac, item.evacTimes[0]);
+      }
+    } else if (Number.isFinite(item?.evacuation_time_s)) {
+      minEvac = Math.min(minEvac, item.evacuation_time_s);
+    }
+  }
+  if (!Number.isFinite(minEvac) || minEvac <= 20) return 0;
+  const xMin = Math.max(0, Math.floor((minEvac - 10) / 20) * 20);
+  return xMin < duration - 20 ? xMin : 0;
+}
 function countEvacuatedAt(evacTimes, time) {
   let lo = 0, hi = evacTimes.length;
   while (lo < hi) {
@@ -724,6 +739,7 @@ function formatLeadLagInsight(fastest, slowest) {
 function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
   const agents = data?.agents || [];
   const duration = analyticsDurationSeconds(data);
+  const xMin = analyticsChartStartSeconds(agents, duration);
   const binSize = analyticsBinSize(duration);
   const isCumulative = metric === 'cumulative';
   const modeLabel = isCumulative ? '누적 탈출 비율' : '시간대 탈출 비율';
@@ -778,7 +794,7 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
     const curveNote = matchedProactive.length >= 2
       ? ` 특히 ${matchedProactive.join('·')}은 모두 적극적 이동 집단이 초·중반에 빠르게 치고 올라가는 유사한 곡선 형태를 보였습니다.`
       : '';
-    return {duration, insight: `${baseInsight}${curveNote}`, cards};
+    return {duration, xMin, insight: `${baseInsight}${curveNote}`, cards};
   }
   if (tabKey === 'familiarity') {
     const specs = [
@@ -807,7 +823,7 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
         insight = formatLeadLagInsight(fast, slow);
       }
     }
-    return {duration, insight, cards: [{key: 'familiarity', title: `역사 친숙도별 ${modeLabel}`, meta: modeMeta, series}]};
+    return {duration, xMin, insight, cards: [{key: 'familiarity', title: `역사 친숙도별 ${modeLabel}`, meta: modeMeta, series}]};
   }
   if (tabKey === 'sex') {
     const specs = [
@@ -828,7 +844,7 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
       const slow = fast === series[0] ? series[1] : series[0];
       insight = formatLeadLagInsight(fast, slow);
     }
-    return {duration, insight, cards: [{key: 'sex', title: `성별 ${modeLabel}`, meta: modeMeta, series}]};
+    return {duration, xMin, insight, cards: [{key: 'sex', title: `성별 ${modeLabel}`, meta: modeMeta, series}]};
   }
   const order = ['10대 이하', '20대', '30대', '40대', '50대', '60대', '70대+', '미상'];
   const byAge = new Map();
@@ -847,7 +863,7 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
     const slowest = [...valid].sort((a, b) => b.meanS - a.meanS)[0];
     insight = formatLeadLagInsight(fastest, slowest);
   }
-  return {duration, insight, cards: [{key: 'age', title: `연령대별 ${modeLabel}`, meta: modeMeta, series}]};
+  return {duration, xMin, insight, cards: [{key: 'age', title: `연령대별 ${modeLabel}`, meta: modeMeta, series}]};
 }
 function computeNiceAxisTicks(maxVal, isPct) {
   const safeMax = Math.max(isPct ? 5 : 1, maxVal * 1.12);
@@ -869,42 +885,6 @@ function svgEl(tag, attrs = {}, text = '') {
   if (text) node.textContent = text;
   return node;
 }
-function buildLinearPath(rawPts, yTop, yBottom) {
-  const yMin = Math.min(yTop, yBottom);
-  const yMax = Math.max(yTop, yBottom);
-  const clampY = y => Math.max(yMin, Math.min(yMax, y));
-  const pts = [];
-  for (const pt of rawPts || []) {
-    const x = Number(pt[0]), y = clampY(Number(pt[1]));
-    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    if (!pts.length) pts.push([x, y]);
-    else if (x - pts.at(-1)[0] > 1e-6) pts.push([x, y]);
-    else pts[pts.length - 1] = [pts.at(-1)[0], y];
-  }
-  const n = pts.length;
-  if (!n) return {d: '', evalY: () => yBottom};
-  if (n === 1) {
-    const [x0, y0] = pts[0];
-    return {d: `M ${x0.toFixed(1)},${y0.toFixed(1)}`, evalY: () => y0};
-  }
-  const d = pts
-    .map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(' ');
-  const evalY = x => {
-    if (x <= pts[0][0]) return pts[0][1];
-    if (x >= pts[n - 1][0]) return pts[n - 1][1];
-    let lo = 0, hi = n - 2;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (pts[mid][0] <= x) lo = mid;
-      else hi = mid - 1;
-    }
-    const h = pts[lo + 1][0] - pts[lo][0];
-    if (h <= 1e-6) return pts[lo][1];
-    return clampY(pts[lo][1] + ((x - pts[lo][0]) / h) * (pts[lo + 1][1] - pts[lo][1]));
-  };
-  return {d, evalY};
-}
 function positionAnalyticsTooltip(event, tooltip) {
   const pad = 14, rect = tooltip.getBoundingClientRect();
   const left = event.clientX + pad + rect.width > innerWidth - 10
@@ -916,7 +896,7 @@ function positionAnalyticsTooltip(event, tooltip) {
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
 }
-function createIntervalChartSvg(seriesList, duration, metric, compact) {
+function createIntervalChartSvg(seriesList, duration, metric, compact, xMin = 0) {
   const W = compact ? 420 : 940;
   const H = compact ? 236 : 360;
   const pad = compact ? {top: 14, right: 16, bottom: 32, left: 42} : {top: 18, right: 24, bottom: 38, left: 54};
@@ -925,15 +905,17 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
   const isPct = metric === 'pct';
   const binSize = analyticsBinSize(duration);
   const numBins = Math.max(1, Math.ceil(duration / binSize));
+  const startBin = Math.max(0, Math.min(numBins - 1, Math.floor(xMin / binSize)));
+  const span = Math.max(1, duration - xMin);
   const binned = seriesList.map(s => {
     const counts = binEvacuationCounts(s.evacTimes, duration, binSize);
     const vals = counts.map(k => (isPct ? (s.n ? (100 * k) / s.n : 0) : k));
     return {s, counts, vals};
   });
-  const maxVal = Math.max(0, ...binned.flatMap(b => b.vals));
+  const maxVal = Math.max(0, ...binned.flatMap(b => b.vals.slice(startBin)));
   const axisInfo = computeNiceAxisTicks(maxVal, isPct);
   const yMax = axisInfo.yMax;
-  const sx = t => pad.left + (Math.max(0, Math.min(t, duration)) / duration) * plotW;
+  const sx = t => pad.left + (Math.max(0, Math.min(t - xMin, span)) / span) * plotW;
   const sy = v => pad.top + plotH - (Math.max(0, Math.min(v, yMax)) / yMax) * plotH;
 
   const root = svgEl('svg', {
@@ -960,13 +942,13 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
     }, isPct ? `${yv}%` : `${yv}`));
   }
 
-  const xStep = duration <= 120 ? 20 : duration <= 240 ? 40 : duration <= 300 ? 50 : 100;
-  for (let xv = 0; xv <= duration + 1e-6; xv += xStep) {
+  const xStep = span <= 80 ? 20 : span <= 160 ? (compact ? 40 : 20) : span <= 240 ? 40 : span <= 320 ? 50 : 100;
+  for (let xv = xMin; xv <= duration + 1e-6; xv += xStep) {
     const xx = sx(xv);
     root.append(svgEl('line', {
       x1: xx, y1: pad.top, x2: xx, y2: pad.top + plotH,
       stroke: '#272c35', 'stroke-width': 1,
-      ...(xv > 0 && xv < duration ? {'stroke-dasharray': '3,3'} : {}),
+      ...(xv > xMin && xv < duration ? {'stroke-dasharray': '3,3'} : {}),
     }));
     root.append(svgEl('text', {
       x: xx, y: pad.top + plotH + (compact ? 18 : 22),
@@ -991,17 +973,23 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
   }
 
   for (const {s, vals} of binned) {
-    const linePts = vals.map((v, i) => [sx(binCenters[i]), sy(v)]);
-    const curve = buildLinearPath(linePts, sy(yMax), sy(0));
-    if (curve.d && linePts.length >= 2) {
-      const areaD = `${curve.d} L ${linePts.at(-1)[0].toFixed(1)},${sy(0).toFixed(1)} L ${linePts[0][0].toFixed(1)},${sy(0).toFixed(1)} Z`;
-      root.append(svgEl('path', {
-        d: areaD,
+    const linePts = [];
+    for (let i = startBin; i < numBins; i++) {
+      linePts.push([sx(binCenters[i]), sy(vals[i])]);
+    }
+    if (linePts.length) {
+      const polyPts = [
+        [linePts[0][0], sy(0)],
+        ...linePts,
+        [linePts.at(-1)[0], sy(0)],
+      ];
+      root.append(svgEl('polygon', {
+        points: polyPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
         fill: s.color,
         'fill-opacity': 0.1,
       }));
-      root.append(svgEl('path', {
-        d: curve.d,
+      root.append(svgEl('polyline', {
+        points: linePts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
         fill: 'none',
         stroke: s.color,
         'stroke-width': compact ? 2.1 : 2.6,
@@ -1009,11 +997,11 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
         'stroke-linecap': 'round',
       }));
     }
-    for (let i = 0; i < vals.length; i++) {
+    for (let i = startBin; i < vals.length; i++) {
       if (vals[i] <= 0) continue;
       root.append(svgEl('circle', {
-        cx: linePts[i][0].toFixed(1),
-        cy: linePts[i][1].toFixed(1),
+        cx: sx(binCenters[i]).toFixed(1),
+        cy: sy(vals[i]).toFixed(1),
         r: compact ? 2.2 : 3.0,
         fill: s.color,
         opacity: 0.9,
@@ -1021,7 +1009,7 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
     }
   }
 
-  if (state.time > 0 && state.time <= duration) {
+  if (state.time >= xMin && state.time <= duration && state.time > 0) {
     const curX = sx(state.time);
     root.append(svgEl('line', {
       x1: curX, y1: pad.top, x2: curX, y2: pad.top + plotH,
@@ -1055,10 +1043,10 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
     const rect = hit.getBoundingClientRect();
     if (!rect.width) return;
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const binIdx = Math.min(numBins - 1, Math.max(0, Math.floor((ratio * duration) / binSize)));
+    const binIdx = Math.min(numBins - 1, Math.max(startBin, Math.floor((xMin + ratio * span) / binSize)));
     const bStart = binIdx * binSize;
     const bEnd = Math.min(duration, (binIdx + 1) * binSize);
-    const xStart = sx(bStart), xEnd = sx(bEnd), xCenter = sx(binCenters[binIdx]);
+    const xStart = sx(Math.max(xMin, bStart)), xEnd = sx(bEnd), xCenter = sx(binCenters[binIdx]);
     hoverBand.setAttribute('x', String(xStart));
     hoverBand.setAttribute('width', String(Math.max(1, xEnd - xStart)));
     hoverBand.setAttribute('visibility', 'visible');
@@ -1100,13 +1088,14 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
   root.append(hit);
   return root;
 }
-function createCumulativePctChartSvg(seriesList, duration, compact) {
+function createCumulativePctChartSvg(seriesList, duration, compact, xMin = 0) {
   const W = compact ? 420 : 940;
   const H = compact ? 236 : 360;
   const pad = compact ? {top: 14, right: 16, bottom: 32, left: 42} : {top: 18, right: 24, bottom: 38, left: 54};
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
-  const sx = t => pad.left + (Math.max(0, Math.min(t, duration)) / duration) * plotW;
+  const span = Math.max(1, duration - xMin);
+  const sx = t => pad.left + (Math.max(0, Math.min(t - xMin, span)) / span) * plotW;
   const sy = v => pad.top + plotH - (Math.max(0, Math.min(v, 100)) / 100) * plotH;
 
   const root = svgEl('svg', {
@@ -1133,13 +1122,13 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
     }, `${yv}%`));
   }
 
-  const xStep = duration <= 120 ? 20 : duration <= 240 ? 40 : duration <= 300 ? 50 : 100;
-  for (let xv = 0; xv <= duration + 1e-6; xv += xStep) {
+  const xStep = span <= 80 ? 20 : span <= 160 ? (compact ? 40 : 20) : span <= 240 ? 40 : span <= 320 ? 50 : 100;
+  for (let xv = xMin; xv <= duration + 1e-6; xv += xStep) {
     const xx = sx(xv);
     root.append(svgEl('line', {
       x1: xx, y1: pad.top, x2: xx, y2: pad.top + plotH,
       stroke: '#272c35', 'stroke-width': 1,
-      ...(xv > 0 && xv < duration ? {'stroke-dasharray': '3,3'} : {}),
+      ...(xv > xMin && xv < duration ? {'stroke-dasharray': '3,3'} : {}),
     }));
     root.append(svgEl('text', {
       x: xx, y: pad.top + plotH + (compact ? 18 : 22),
@@ -1157,32 +1146,30 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
     return root;
   }
 
-  const sampleStep = duration <= 120 ? 5 : duration <= 300 ? 10 : 15;
-  const sampleTimes = [];
-  for (let t = 0; t < duration - 1e-6; t += sampleStep) sampleTimes.push(t);
-  sampleTimes.push(duration);
-
-  const seriesCurves = seriesList.map(s => {
-    const pts = sampleTimes.map(t => {
-      const k = countEvacuatedAt(s.evacTimes, t);
-      const pct = s.n ? (100 * k) / s.n : 0;
-      return [sx(t), sy(pct)];
-    });
-    const curve = buildLinearPath(pts, sy(100), sy(0));
-    if (curve.d) {
-      root.append(svgEl('path', {
-        d: curve.d,
-        fill: 'none',
-        stroke: s.color,
-        'stroke-width': compact ? 2.2 : 2.8,
-        'stroke-linejoin': 'round',
-        'stroke-linecap': 'round',
-      }));
+  for (const s of seriesList) {
+    let count = countEvacuatedAt(s.evacTimes, xMin);
+    const startPct = s.n ? (100 * count) / s.n : 0;
+    const pts = [[sx(xMin), sy(startPct)]];
+    for (const t of s.evacTimes) {
+      if (t <= xMin) continue;
+      const clampedT = Math.min(t, duration);
+      const pctPrev = s.n ? (100 * count) / s.n : 0;
+      count += 1;
+      const pctNow = s.n ? (100 * count) / s.n : 0;
+      pts.push([sx(clampedT), sy(pctPrev)], [sx(clampedT), sy(pctNow)]);
     }
-    return {s, curve};
-  });
+    const finalPct = s.n ? (100 * count) / s.n : 0;
+    pts.push([sx(duration), sy(finalPct)]);
+    root.append(svgEl('polyline', {
+      points: pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+      fill: 'none',
+      stroke: s.color,
+      'stroke-width': compact ? 2.2 : 2.8,
+      'stroke-linejoin': 'round',
+    }));
+  }
 
-  if (state.time > 0 && state.time <= duration) {
+  if (state.time >= xMin && state.time <= duration && state.time > 0) {
     const curX = sx(state.time);
     root.append(svgEl('line', {
       x1: curX, y1: pad.top, x2: curX, y2: pad.top + plotH,
@@ -1212,7 +1199,7 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
     const rect = hit.getBoundingClientRect();
     if (!rect.width) return;
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const t = ratio * duration;
+    const t = xMin + ratio * span;
     const xPos = sx(t);
     hoverLine.setAttribute('x1', String(xPos));
     hoverLine.setAttribute('x2', String(xPos));
@@ -1220,11 +1207,11 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
     const tooltip = $('analyticsTooltip');
     if (!tooltip) return;
     const rows = [];
-    seriesCurves.forEach(({s, curve}, idx) => {
+    seriesList.forEach((s, idx) => {
       const k = countEvacuatedAt(s.evacTimes, t);
       const pct = s.n ? (100 * k) / s.n : 0;
       dots[idx].setAttribute('cx', String(xPos));
-      dots[idx].setAttribute('cy', String(curve.evalY(xPos)));
+      dots[idx].setAttribute('cy', String(sy(pct)));
       dots[idx].setAttribute('visibility', 'visible');
       rows.push({s, k, pct});
     });
@@ -1251,7 +1238,7 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
   root.append(hit);
   return root;
 }
-function renderAnalyticsCard(card, duration, metric, compact) {
+function renderAnalyticsCard(card, duration, metric, compact, xMin = 0) {
   const wrap = el('section', {class: compact ? 'analytics-card' : 'analytics-card single'});
   const header = el('div', {class: 'analytics-card-header'});
   header.append(el('h3', {class: 'analytics-card-title'}, card.title));
@@ -1268,8 +1255,8 @@ function renderAnalyticsCard(card, duration, metric, compact) {
   const chartWrap = el('div', {class: 'analytics-chart-wrap'});
   chartWrap.append(
     metric === 'cumulative'
-      ? createCumulativePctChartSvg(card.series, duration, compact)
-      : createIntervalChartSvg(card.series, duration, 'pct', compact)
+      ? createCumulativePctChartSvg(card.series, duration, compact, xMin)
+      : createIntervalChartSvg(card.series, duration, 'pct', compact, xMin)
   );
   wrap.append(header, legend, chartWrap);
   return wrap;
@@ -1336,11 +1323,11 @@ function renderAnalyticsModal() {
   if (built.insight) nodes.push(el('p', {class: 'analytics-insight'}, built.insight));
   if (analyticsState.tab === 'traits') {
     const grid = el('div', {class: 'analytics-grid-6'});
-    for (const card of built.cards) grid.append(renderAnalyticsCard(card, built.duration, analyticsState.metric, true));
+    for (const card of built.cards) grid.append(renderAnalyticsCard(card, built.duration, analyticsState.metric, true, built.xMin));
     nodes.push(grid);
   } else {
     const card = built.cards[0];
-    nodes.push(renderAnalyticsCard(card, built.duration, analyticsState.metric, false));
+    nodes.push(renderAnalyticsCard(card, built.duration, analyticsState.metric, false, built.xMin));
     if (card?.series?.length) nodes.push(renderAnalyticsTable(card.series));
   }
   body.replaceChildren(...nodes);

@@ -90,24 +90,24 @@ test('결과 그래프 기본 모드는 누적이며 HTML 토글 기본 상태�
   const cumIdx=htmlText.indexOf('data-analytics-metric="cumulative" aria-pressed="true"');
   const pctIdx=htmlText.indexOf('data-analytics-metric="pct" aria-pressed="false"');
   assert.ok(cumIdx>=0&&pctIdx>cumIdx);
-  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-linear-1'));
+  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-step-zoom-1'));
 });
 
-test('직선 꺾은선 생성기가 오버슈트 없이 데이터 점 사이를 직선으로 연결한다',()=>{
+test('첫 탈출 직전부터 X축을 자동 확대하고 짧은 실행은 0초부터 시작한다',()=>{
   const ctx=analyticsFixture();
-  assert.equal(ctx.buildLinearPath([],20,220).d,'');
-  assert.equal(ctx.buildLinearPath([[10,200]],20,220).d,'M 10.0,200.0');
-  assert.equal(ctx.buildLinearPath([[10,200],[50,100]],20,220).d,'M 10.0,200.0 L 50.0,100.0');
-  const pts=[[10,220],[40,220],[70,150],[100,40],[130,20],[160,20]];
-  const line=ctx.buildLinearPath(pts,20,220);
-  assert.equal(line.d,'M 10.0,220.0 L 40.0,220.0 L 70.0,150.0 L 100.0,40.0 L 130.0,20.0 L 160.0,20.0');
-  assert.ok(!line.d.includes(' C '));
-  for(let x=10;x<=160;x+=5){
-    const y=line.evalY(x);
-    assert.ok(Number.isFinite(y)&&y>=20&&y<=220,`y out of range at x=${x}: ${y}`);
-  }
-  assert.equal(line.evalY(55),185);
-  assert.equal(line.evalY(145),20);
+  assert.equal(ctx.analyticsChartStartSeconds([],240),0);
+  assert.equal(ctx.analyticsChartStartSeconds([{evacuation_time_s:15}],240),0);
+  assert.equal(ctx.analyticsChartStartSeconds([{evacuation_time_s:91.8},{evacuation_time_s:150}],240),80);
+  assert.equal(ctx.analyticsChartStartSeconds([{evacTimes:[94.0,120.0]},{evacTimes:[113.7]}],240),80);
+  const built=ctx.buildAnalyticsGroups({
+    agents:[
+      {evacuation_time_s:91.8,persona:{sex:'남자',age:25},familiarity:{level:'familiar'},experimental_profile:{traits:{overtaking_tendency:{level:'high'}}}},
+      {evacuation_time_s:150.0,persona:{sex:'여자',age:65},familiarity:{level:'first_visit'},experimental_profile:{traits:{overtaking_tendency:{level:'low'}}}},
+    ],
+    termination:{requested_duration_s:240},
+  },'traits','cumulative');
+  assert.equal(built.xMin,80);
+  assert.equal(built.duration,240);
 });
 
 test('4개 탭 상단 요약 문구가 가장 특출난 결과와 자연스러운 조사를 사용한다',()=>{
