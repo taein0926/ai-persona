@@ -615,7 +615,7 @@ async function followPendingResult() {
   }catch(error){ /* 일시적인 파일·연결 전환 중에는 현재 화면을 보존한다. */ }
   setTimeout(followPendingResult,5000);
 }
-const analyticsState = {tab: 'traits', metric: 'cumulative'};
+const analyticsState = {tab: 'traits', metric: 'pct'};
 const ANALYTICS_TRAIT_META = [
   ['overtaking_tendency', '추월 적극성'],
   ['waiting_patience', '대기 인내'],

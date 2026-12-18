@@ -83,14 +83,14 @@ function analyticsFixture(){
   return context;
 }
 
-test('결과 그래프 기본 모드는 누적이며 HTML 토글 기본 상태와 일치한다',()=>{
+test('결과 그래프 기본 모드는 구간 탈출 비율이며 HTML 토글 기본 상태와 일치한다',()=>{
   const ctx=analyticsFixture();
-  assert.equal(ctx.__analyticsState.metric,'cumulative');
+  assert.equal(ctx.__analyticsState.metric,'pct');
   const htmlText=fs.readFileSync('frontend/gaehwasan.html','utf8');
-  const cumIdx=htmlText.indexOf('data-analytics-metric="cumulative" aria-pressed="true"');
-  const pctIdx=htmlText.indexOf('data-analytics-metric="pct" aria-pressed="false"');
-  assert.ok(cumIdx>=0&&pctIdx>cumIdx);
-  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-step-zoom-2'));
+  const pctIdx=htmlText.indexOf('data-analytics-metric="pct" aria-pressed="true"');
+  const cumIdx=htmlText.indexOf('data-analytics-metric="cumulative" aria-pressed="false"');
+  assert.ok(pctIdx>=0&&cumIdx>pctIdx);
+  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-interval-default-1'));
 });
 
 test('첫 탈출 직전부터 마지막 탈출 직후까지 X축을 자동 확대하고 짧은 실행은 전체 구간을 표시한다',()=>{
