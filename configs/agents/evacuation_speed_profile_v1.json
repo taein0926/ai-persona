@@ -13,8 +13,19 @@
       "notes": "성별·연령대별 기준 보행속도 차이 및 60대 이후 감소 경향"
     },
     {
-      "citation": "SFPE Handbook of Fire Protection Engineering / Korean Subway Emergency Evacuation Studies (Yoon et al.; J. Korean Soc. Hazard Mitig.)",
-      "notes": "비혼잡 비상 대피 초기 젊은 성인의 주행·구보 속도(2.0~2.6 m/s), 고령자(65세+)의 보행·제한적 구보 속도(0.75~1.5 m/s) 및 성별 평균 이동시간·속도 격차 반영"
+      "citation": "Gwynne, S. M. V., & Rosenbaum, E. R. (2016). Employing the Hydraulic Model in Assessing Emergency Movement. In SFPE Handbook of Fire Protection Engineering (5th ed., pp. 2115-2151). Springer.",
+      "url": "https://doi.org/10.1007/978-1-4939-2565-0_59",
+      "notes": "비혼잡 비상 대피 초기 젊은 성인의 주행·구보 속도(2.0~2.6 m/s) 및 수평·계단 비상 이동 기준"
+    },
+    {
+      "citation": "김진수, 이동호 (2016). 지하철 승강장 화재로 인한 가시도 저하시 복도통로유도등 유무에 따른 피난소요시간 비교연구. 한국방재학회논문집, 16(3), 17-22.",
+      "url": "https://doi.org/10.9798/kosham.2016.16.3.17",
+      "notes": "국내 지하철 승강장 화재 대피 시 보행속도 저하 및 피난 소요시간 비교"
+    },
+    {
+      "citation": "기존 지하철역사 피난성능 향상을 위한 피난대피소 구축방안 연구 (2017). 한국방재학회논문집, 17(4), 159-167.",
+      "url": "https://doi.org/10.9798/KOSHAM.2017.17.4.159",
+      "notes": "고령자(65세+) 등 피난약자 동특성·보행속도(0.75~1.5 m/s) 및 국내 지하철 역사 피난 특성 반영"
     }
   ],
   "age_sex_normal_speed_mps": {
