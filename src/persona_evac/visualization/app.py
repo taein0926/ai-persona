@@ -34,6 +34,7 @@ app.add_middleware(GZipMiddleware,minimum_size=1024,compresslevel=3)
 STATION_LOCK = threading.Lock()
 _JSON_LOCK = threading.RLock()
 _JSON_FILES = OrderedDict()
+_VALIDATED_BUNDLES = OrderedDict()
 SAVED_JOBS = {}
 
 
@@ -667,10 +668,28 @@ def gaehwasan_history(run_id: str) -> dict:
         raise HTTPException(status_code=404,detail='완료된 저장 결과가 없습니다.')
     if (directory/'local_replay').exists():
         from scripts.build_saved_run_replay import validate_bundle,small_json
+        bundle_dir = directory / 'local_replay'
+        audit_path = directory / 'stair_fire_audit.json'
+        bundle_paths = (
+            artifact,
+            report_path,
+            bundle_dir / 'manifest.json',
+            bundle_dir / 'replay.json.gz',
+            audit_path,
+        )
+        cacheable = not any(p.is_symlink() for p in bundle_paths)
+        bundle_key = tuple(_file_version(p) for p in bundle_paths) if cacheable else None
+        if cacheable:
+            with _JSON_LOCK:
+                cached_bundle = _VALIDATED_BUNDLES.get(bundle_key)
+                if cached_bundle is not None:
+                    _VALIDATED_BUNDLES.move_to_end(bundle_key)
+                    compressed, cached_headers = cached_bundle
+                    if compressed.is_file():
+                        return FileResponse(compressed, media_type='application/json', headers=dict(cached_headers))
         try:
             compressed = validate_bundle(directory)
             headers={'Content-Encoding':'gzip','Vary':'Accept-Encoding'}
-            audit_path=directory/'stair_fire_audit.json'
             if audit_path.is_file():
                 audit=small_json(audit_path);completed=small_json(report_path)
                 manifest=small_json(directory/'local_replay/manifest.json')
@@ -679,6 +698,12 @@ def gaehwasan_history(run_id: str) -> dict:
                     headers['X-Simulation-Audit']='review'
                     if '시설 입구 장기 정체' in audit.get('checks_requiring_review',[]):
                         headers['X-Simulation-Audit-Reason']='movement_stall'
+            if cacheable and tuple(_file_version(p) for p in bundle_paths) == bundle_key:
+                with _JSON_LOCK:
+                    _VALIDATED_BUNDLES[bundle_key] = (compressed, dict(headers))
+                    _VALIDATED_BUNDLES.move_to_end(bundle_key)
+                    while len(_VALIDATED_BUNDLES) > 8:
+                        _VALIDATED_BUNDLES.popitem(last=False)
         except (OSError,ValueError,TypeError,KeyError,EOFError) as exc:
             raise HTTPException(status_code=409,detail='저장 재생 자료 검증 실패: '+str(exc)) from exc
         return FileResponse(compressed,media_type='application/json',headers=headers)

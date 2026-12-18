@@ -56,10 +56,11 @@ def policy_matches(result):
     policy = result.get("agent_policy", {})
     method = policy.get('classification_method', 'keyword_candidates')
     versions = VERSIONS
-    if method == 'full_persona':
-        from persona_evac.persona.full_profile import CONFIG, POLICY_HASH_FULL
-        versions = {**VERSIONS, 'profile': CONFIG['version']}
-        if policy.get('profile_policy_hash') != POLICY_HASH_FULL:
+    if method in {'full_persona', 'full_persona_v4'}:
+        from persona_evac.persona.full_profile import METHOD_SPECS
+        config, _, expected_policy_hash = METHOD_SPECS[method]
+        versions = {**VERSIONS, 'profile': config['version']}
+        if policy.get('profile_policy_hash') != expected_policy_hash:
             return False
     elif method != 'keyword_candidates':
         return False

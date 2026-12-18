@@ -70,3 +70,69 @@ test('이전 API의 옵션 검증 거절만 호환 요청으로 다시 보낸다
     fire_mode:'fds',scenario_id:'gaehwasan',duration_s:500,
   });
 });
+
+function analyticsFixture(){
+  const context={};
+  vm.createContext(context);
+  const start=source.indexOf('const analyticsState =');
+  const end=source.indexOf('function positionAnalyticsTooltip(');
+  vm.runInContext(
+    `${source.slice(start,end)};this.__analyticsState=analyticsState;`,
+    context
+  );
+  return context;
+}
+
+test('결과 그래프 기본 모드는 누적이며 HTML 토글 기본 상태와 일치한다',()=>{
+  const ctx=analyticsFixture();
+  assert.equal(ctx.__analyticsState.metric,'cumulative');
+  const htmlText=fs.readFileSync('frontend/gaehwasan.html','utf8');
+  const cumIdx=htmlText.indexOf('data-analytics-metric="cumulative" aria-pressed="true"');
+  const pctIdx=htmlText.indexOf('data-analytics-metric="pct" aria-pressed="false"');
+  assert.ok(cumIdx>=0&&pctIdx>cumIdx);
+  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-linear-1'));
+});
+
+test('직선 꺾은선 생성기가 오버슈트 없이 데이터 점 사이를 직선으로 연결한다',()=>{
+  const ctx=analyticsFixture();
+  assert.equal(ctx.buildLinearPath([],20,220).d,'');
+  assert.equal(ctx.buildLinearPath([[10,200]],20,220).d,'M 10.0,200.0');
+  assert.equal(ctx.buildLinearPath([[10,200],[50,100]],20,220).d,'M 10.0,200.0 L 50.0,100.0');
+  const pts=[[10,220],[40,220],[70,150],[100,40],[130,20],[160,20]];
+  const line=ctx.buildLinearPath(pts,20,220);
+  assert.equal(line.d,'M 10.0,220.0 L 40.0,220.0 L 70.0,150.0 L 100.0,40.0 L 130.0,20.0 L 160.0,20.0');
+  assert.ok(!line.d.includes(' C '));
+  for(let x=10;x<=160;x+=5){
+    const y=line.evalY(x);
+    assert.ok(Number.isFinite(y)&&y>=20&&y<=220,`y out of range at x=${x}: ${y}`);
+  }
+  assert.equal(line.evalY(55),185);
+  assert.equal(line.evalY(145),20);
+});
+
+test('4개 탭 상단 요약 문구가 가장 특출난 결과와 자연스러운 조사를 사용한다',()=>{
+  const ctx=analyticsFixture();
+  const agents=[
+    {evacuation_time_s:110,desired_speed_mps:2.2,familiarity:{level:'familiar'},persona:{sex:'남자',age:24},experimental_profile:{traits:{overtaking_tendency:{level:'high'},waiting_patience:{level:'normal'},exploration:{level:'high'}}}},
+    {evacuation_time_s:130,desired_speed_mps:1.9,familiarity:{level:'familiar'},persona:{sex:'남자',age:28},experimental_profile:{traits:{overtaking_tendency:{level:'high'},waiting_patience:{level:'normal'},exploration:{level:'high'}}}},
+    {evacuation_time_s:170,desired_speed_mps:1.1,familiarity:{level:'first_visit'},persona:{sex:'여자',age:72},experimental_profile:{traits:{overtaking_tendency:{level:'low'},waiting_patience:{level:'normal'},exploration:{level:'low'}}}},
+    {evacuation_time_s:null,desired_speed_mps:1.0,familiarity:{level:'first_visit'},persona:{sex:'여자',age:76},experimental_profile:{traits:{overtaking_tendency:{level:'low'},waiting_patience:{level:'normal'},exploration:{level:'low'}}}},
+  ];
+  const data={agents,termination:{requested_duration_s:240}};
+  const tOut=ctx.buildAnalyticsGroups(data,'traits','cumulative');
+  assert.match(tOut.insight,/6개 성향 중 추월 적극성 차이가 가장 두드러져, 높음\(평균 120\.0초\)이 가장 앞서고 낮음\(평균 170\.0초\)과 50\.0초 차이를 보였습니다\./);
+  assert.match(tOut.insight,/특히 추월 적극성\(높음\)·탐색 적극성\(높음\)은 모두 적극적 이동 집단이 초·중반에 빠르게 치고 올라가는 유사한 곡선 형태를 보였습니다\./);
+  const fOut=ctx.buildAnalyticsGroups(data,'familiarity','cumulative');
+  assert.match(fOut.insight,/역 구조 익숙\(완료 100\.0%, 평균 120\.0초\)이 초행\(완료 50\.0%, 평균 170\.0초\)보다 최종 탈출률이 50\.0%p 앞섰습니다\./);
+  const sOut=ctx.buildAnalyticsGroups(data,'sex','cumulative');
+  assert.match(sOut.insight,/남자\(평균 120\.0초\)가 가장 앞서고 여자\(평균 170\.0초\)와 50\.0초 차이를 보였습니다\./);
+  const aOut=ctx.buildAnalyticsGroups(data,'age','cumulative');
+  assert.match(aOut.insight,/20대\(평균 120\.0초\)가 가장 앞서고 70대\+\(평균 170\.0초\)와 50\.0초 차이를 보였습니다\./);
+
+  const threeAgents=[
+    {evacuation_time_s:110,persona:{sex:'남자',age:24},experimental_profile:{traits:{overtaking_tendency:{level:'high'},waiting_patience:{level:'low'},exploration:{level:'high'}}}},
+    {evacuation_time_s:175,persona:{sex:'여자',age:72},experimental_profile:{traits:{overtaking_tendency:{level:'low'},waiting_patience:{level:'high'},exploration:{level:'low'}}}},
+  ];
+  const tThree=ctx.buildAnalyticsGroups({agents:threeAgents,termination:{requested_duration_s:240}},'traits','cumulative');
+  assert.match(tThree.insight,/특히 추월 적극성\(높음\)·대기 인내\(낮음\)·탐색 적극성\(높음\)은 모두 적극적 이동 집단이 초·중반에 빠르게 치고 올라가는 유사한 곡선 형태를 보였습니다\./);
+});

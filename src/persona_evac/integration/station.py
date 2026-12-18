@@ -37,7 +37,8 @@ class StationRequest(BaseModel):
     agent_count: int = Field(default=10, ge=10, le=200, strict=True)
     fire_mode: Literal["off", "fds"] = "off"
     experiment_seed: int = Field(default=20261027, ge=0, le=2147483647, strict=True)
-    profile_method: Literal['keyword_candidates', 'full_persona'] | None = None
+    profile_method: Literal['keyword_candidates', 'full_persona', 'full_persona_v4'] | None = None
+    enable_overtaking: bool = False
     duration_s: float = Field(default=600, ge=5, le=600)
 
     @field_validator('behavior_mode',mode='before')
@@ -132,6 +133,8 @@ def initialize_station(source: dict, config: dict, overrides: StationRequest | N
                 "classification_pending",
             )
         }
+        if "experimental_profile" in original:
+            agent["experimental_profile"] = deepcopy(original["experimental_profile"])
         agent.update(
             agent_id=index + 1,
             source_agent_id=original["agent_id"],

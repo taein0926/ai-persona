@@ -82,7 +82,7 @@ def build_profile(persona,interpretations=None,seed=None,model=None):
 
 
 def validate_profile(profile,persona,seed):
-    if profile.get('classification_method')=='full_persona':
+    if profile.get('classification_method') in {'full_persona','full_persona_v4'}:
         from persona_evac.persona.full_profile import validate_full_profile
         return validate_full_profile(profile,persona,seed)
     if profile.get('classification_method','keyword_candidates')!='keyword_candidates':
@@ -112,15 +112,16 @@ def validate_profile(profile,persona,seed):
 class ExperimentalProfiles:
     def __init__(self,cache_dir,local=None,seed=None,method=None):
         self.method=method or os.environ.get('PERSONA_EVAC_PROFILE_METHOD') or PROFILE_CLASSIFICATION['default_method']
-        if self.method not in {'keyword_candidates','full_persona'}:
-            raise ValueError('성향 분류 방식은 keyword_candidates 또는 full_persona여야 합니다.')
-        self.version=VERSIONS['profile'] if self.method=='keyword_candidates' else PROFILE_CLASSIFICATION['full_persona']['version']
+        if self.method not in {'keyword_candidates','full_persona','full_persona_v4'}:
+            raise ValueError('성향 분류 방식은 keyword_candidates, full_persona 또는 full_persona_v4여야 합니다.')
+        self.version=VERSIONS['profile'] if self.method=='keyword_candidates' else PROFILE_CLASSIFICATION[self.method]['version']
         self.directory=Path(cache_dir)/self.version;self.local=local
         self.seed=POLICY['experiment_seed'] if seed is None else seed
         self.records=[]
+        self.wall_s=0.0
 
     def prepare(self,agents,cache_only=False):
-        if self.method=='full_persona':
+        if self.method in {'full_persona','full_persona_v4'}:
             from persona_evac.persona.full_profile import prepare_full_profiles
             return prepare_full_profiles(self,agents,cache_only=cache_only)
         started=time.perf_counter();result={};pending=[]

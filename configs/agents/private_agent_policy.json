@@ -14,6 +14,14 @@
       "max_output_tokens": 2048,
       "max_validation_attempts": 3,
       "following_bonus_seconds": {"low": 0, "normal": 6, "high": 18}
+    },
+    "full_persona_v4": {
+      "version": "full_persona_traits_v4",
+      "prompt_version": "full_persona_prompt_v4",
+      "num_ctx": 16384,
+      "max_output_tokens": 768,
+      "max_validation_attempts": 3,
+      "following_bonus_seconds": {"low": 0, "normal": 6, "high": 18}
     }
   },
   "experiment_seed": 20261027,

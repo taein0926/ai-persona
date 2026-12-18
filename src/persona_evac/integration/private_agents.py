@@ -110,8 +110,9 @@ class VisibleSimulation:
 
 class PrivateController:
     policy_versions=VERSIONS
-    def __init__(self,agents,areas,stairs,nodes,runtime,fire,mode,cache_dir,provider=None,seed=None,physical_config=None,profile_method=None):
+    def __init__(self,agents,areas,stairs,nodes,runtime,fire,mode,cache_dir,provider=None,seed=None,physical_config=None,profile_method=None,enable_overtaking=False):
         self.areas,self.stairs,self.nodes,self.runtime=areas,stairs,nodes,runtime
+        self.enable_overtaking=bool(enable_overtaking)
         mode='gemma' if mode=='qwen' else mode
         self.mode=mode;self.provider=provider
         try:self.decision_workers=int(os.environ.get('PERSONA_EVAC_DECISION_WORKERS','2')) if mode=='gemma' else 1
@@ -123,7 +124,20 @@ class PrivateController:
         if mode=='gemma' and provider is None:self.provider=PrivateDecisions(cache_dir)
         local=getattr(self.provider,'local',None)
         self.profiles_provider=ExperimentalProfiles(Path(os.environ.get('PERSONA_EVAC_OUTPUT','output'))/'gaehwasan'/'private_profile_cache',local,seed,method=profile_method)
-        self.profiles=self.profiles_provider.prepare(agents)
+        from persona_evac.persona.experimental_profile import validate_profile
+        self.profiles={}
+        pending_profile_agents=[]
+        for a in agents:
+            pre=a.get('experimental_profile')
+            if isinstance(pre,dict) and pre.get('classification_method','keyword_candidates')==self.profiles_provider.method:
+                try:
+                    self.profiles[a['agent_id']]=validate_profile(pre,a['persona'],self.profiles_provider.seed)
+                    continue
+                except Exception:
+                    pass
+            pending_profile_agents.append(a)
+        if pending_profile_agents:
+            self.profiles.update(self.profiles_provider.prepare(pending_profile_agents))
         self.policy_versions={**VERSIONS,'profile':self.profiles_provider.version}
         self.profile_inference_calls=sum(record.get('source')=='ollama_live' for record in self.profiles_provider.records)
         prior_landmarks=station_stair_memories(nodes,stairs)
@@ -152,6 +166,25 @@ class PrivateController:
         wait_context=(queue_wait>0 or sum(p.get('area',r['area'])==r['area'] for p in space.last_visible_people)>=3 and r.get('observed_speed_mps',0)<.25)
         wait_allowed=r['agent']['distance_walked_m']>=.5 and wait_context
         if wait_allowed and r['wait_streak']<2 and 'critical_risk' not in events:allowed.append('wait')
+        front_observation={'slower_walker_and_clear_side_observed':False}
+        if getattr(self,'enable_overtaking',False) and r['phase']=='walking' and r.get('goal'):
+            goal=r['goal'];dist_goal=math.dist(r['pos'],goal)
+            if dist_goal>.3:
+                dx,dy=(goal[0]-r['pos'][0])/dist_goal,(goal[1]-r['pos'][1])/dist_goal
+                nx,ny=-dy,dx
+                desired_spd=r['agent']['desired_speed_mps']
+                slower_front=False
+                for person in space.last_visible_people:
+                    if person.get('area')!=r['area']:continue
+                    obs_spd=person.get('observed_speed_mps')
+                    if obs_spd is None or obs_spd>=desired_spd-.25:continue
+                    px,py=person['position'][0]-r['pos'][0],person['position'][1]-r['pos'][1]
+                    fwd=px*dx+py*dy;lat=abs(px*nx+py*ny)
+                    if .3<=fwd<=4.5 and lat<.65:
+                        slower_front=True;break
+                if slower_front:
+                    front_observation={'slower_walker_and_clear_side_observed':True}
+                    allowed.append('overtake')
         if r['phase']=='on_stairs':allowed=['continue']
         commitment=r.get('route_commitment')
         if commitment and commitment.get('target')==r['target']:
@@ -172,8 +205,8 @@ class PrivateController:
                 'local_hazard':space.last_risk,
                 'queue_wait_s':round(max(0,now-r.get('arrived_at',now)),2) if r['phase']=='queueing' else 0,
                 'allowed_movements':allowed,'private_knowledge':space.snapshot(r['area'],now) if with_knowledge else None,
-                # Preserve the saved no-overtaking input shape and response cache.
-                'front_observation':{'slower_walker_and_clear_side_observed':False},
+                # Preserve the saved no-overtaking input shape and response cache unless enabled.
+                'front_observation':front_observation,
                 'own_flat_walked_m':r['agent']['distance_walked_m'],'wait_context_observed':wait_context,
                 'route_commitment':commitment,
                 'navigation_context':{'mode':r.get('navigation_recovery'),

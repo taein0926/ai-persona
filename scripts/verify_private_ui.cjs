@@ -44,7 +44,7 @@ const assert=require('assert'),fs=require('fs');
     assert(await page.locator('[data-section="traits"],[data-section="baseline"],.trait-heading,.agent-traits h4').count()===0);
     assert(!(await evidence.evaluate(n=>n.open)));
     const movement=await page.locator('.agent-movement-facts').innerText();
-    for(const label of ['대피 반응 시간','평균 보행 속도'])assert(movement.includes(label),label);
+    for(const label of ['대피 반응 시간','평균 이동 속도'])assert(movement.includes(label),label);
     for(const label of ['대피 시작 지연','기본 목표 보행 속도'])assert(!movement.includes(label),label);
     const heading=await page.locator('.selection-heading').evaluate(n=>{
       const badge=n.querySelector('.motion-badge').getBoundingClientRect(),title=n.querySelector('h3').getBoundingClientRect();
@@ -57,7 +57,7 @@ const assert=require('assert'),fs=require('fs');
     }));
     await evidence.locator(':scope > summary').click();
     for(const summary of sample.profile.summaries)assert((await evidence.innerText()).includes(summary));
-    assert.deepEqual(await evidence.locator('.classification-evidence-body > strong').allTextContents(),['혼잡 회피','대기 인내','위험 회피','탐색 적극성','타인 추종성','추월 적극성','대피 반응 시간','평균 보행 속도','역사 친숙도']);
+    assert.deepEqual(await evidence.locator('.classification-evidence-body > strong').allTextContents(),['혼잡 회피','대기 인내','위험 회피','탐색 적극성','타인 추종성','추월 적극성','대피 반응 시간','평균 이동 속도','역사 친숙도']);
     assert(await evidence.locator('.classification-evidence-body > p').count()===9);
     assert(await evidence.locator('.classification-evidence-body > :not(strong):not(p)').count()===0);
     assert(!(await page.locator('#personDetails').innerText()).includes('시뮬레이션 가정'));

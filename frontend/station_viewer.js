@@ -615,7 +615,7 @@ async function followPendingResult() {
   }catch(error){ /* 일시적인 파일·연결 전환 중에는 현재 화면을 보존한다. */ }
   setTimeout(followPendingResult,5000);
 }
-const analyticsState = {tab: 'traits', metric: 'pct'};
+const analyticsState = {tab: 'traits', metric: 'cumulative'};
 const ANALYTICS_TRAIT_META = [
   ['overtaking_tendency', '추월 적극성'],
   ['waiting_patience', '대기 인내'],
@@ -703,6 +703,24 @@ function ageBracketLabel(ageValue) {
 function formatSecText(val) {
   return Number.isFinite(val) ? `${val.toFixed(1)}초` : '—';
 }
+function koParticle(label, withBatchim, withoutBatchim) {
+  const text = String(label || '').trim();
+  if (!text) return withoutBatchim;
+  const ch = text.at(-1);
+  if (ch === '+') return withoutBatchim;
+  const code = ch.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return (code - 0xac00) % 28 !== 0 ? withBatchim : withoutBatchim;
+  }
+  if ('013678'.includes(ch)) return withBatchim;
+  return withoutBatchim;
+}
+function formatLeadLagInsight(fastest, slowest) {
+  const pIGa = koParticle(fastest.label, '이', '가');
+  const pGwaWa = koParticle(slowest.label, '과', '와');
+  const gap = Math.abs(slowest.meanS - fastest.meanS).toFixed(1);
+  return `${fastest.label}(평균 ${fastest.meanS.toFixed(1)}초)${pIGa} 가장 앞서고 ${slowest.label}(평균 ${slowest.meanS.toFixed(1)}초)${pGwaWa} ${gap}초 차이를 보였습니다.`;
+}
 function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
   const agents = data?.agents || [];
   const duration = analyticsDurationSeconds(data);
@@ -711,6 +729,7 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
   const modeLabel = isCumulative ? '누적 탈출 비율' : '시간대 탈출 비율';
   const modeMeta = isCumulative ? `${agents.length}명 · 누적` : `${agents.length}명 · ${binSize}초 구간`;
   if (tabKey === 'traits') {
+    let bestSpread = null;
     const cards = ANALYTICS_TRAIT_META.map(([traitKey, traitLabel]) => {
       const series = ANALYTICS_LEVEL_META
         .map(([lvlKey, lvlLabel, color]) => {
@@ -722,18 +741,44 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
       let meta = '';
       if (validMeans.length >= 2) {
         const sorted = [...validMeans].sort((a, b) => a.meanS - b.meanS);
-        const diff = sorted.at(-1).meanS - sorted[0].meanS;
+        const fastest = sorted[0];
+        const slowest = sorted.at(-1);
+        const diff = slowest.meanS - fastest.meanS;
         meta = `평균 차 ${diff.toFixed(1)}초`;
+        if (!bestSpread || diff > bestSpread.diff) {
+          bestSpread = {title: traitLabel, fastest, slowest, diff};
+        }
       }
       return {key: traitKey, title: traitLabel, meta, series};
     });
-    return {
-      duration,
-      insight: isCumulative
+    const tMid1 = 0.5 * duration;
+    const tMid2 = 0.65 * duration;
+    const proactiveSpecs = [
+      ['overtaking_tendency', 'high', '추월 적극성(높음)'],
+      ['waiting_patience', 'low', '대기 인내(낮음)'],
+      ['exploration', 'high', '탐색 적극성(높음)'],
+    ];
+    const matchedProactive = [];
+    for (const [traitKey, activeLevel, desc] of proactiveSpecs) {
+      const card = cards.find(c => c.key === traitKey);
+      const active = card?.series?.find(s => s.key === activeLevel);
+      if (!card || card.series.length < 2 || !active) continue;
+      const isFastestMean = Number.isFinite(active.meanS)
+        && card.series.every(s => !Number.isFinite(s.meanS) || active.meanS <= s.meanS);
+      const cumPct = (s, t) => (s.n ? (100 * countEvacuatedAt(s.evacTimes, t)) / s.n : 0);
+      const isMidLead = card.series.every(s => cumPct(active, tMid1) >= cumPct(s, tMid1))
+        || card.series.every(s => cumPct(active, tMid2) >= cumPct(s, tMid2));
+      if (isFastestMean || isMidLead) matchedProactive.push(desc);
+    }
+    const baseInsight = bestSpread
+      ? `6개 성향 중 ${bestSpread.title} 차이가 가장 두드러져, ${formatLeadLagInsight(bestSpread.fastest, bestSpread.slowest)}`
+      : (isCumulative
         ? '각 성향 집단의 전체 인원 중 해당 시점까지 탈출한 비율입니다.'
-        : `각 성향 집단의 전체 인원 중 해당 ${binSize}초 구간에 탈출한 비율입니다.`,
-      cards,
-    };
+        : `각 성향 집단의 전체 인원 중 해당 ${binSize}초 구간에 탈출한 비율입니다.`);
+    const curveNote = matchedProactive.length >= 2
+      ? ` 특히 ${matchedProactive.join('·')}은 모두 적극적 이동 집단이 초·중반에 빠르게 치고 올라가는 유사한 곡선 형태를 보였습니다.`
+      : '';
+    return {duration, insight: `${baseInsight}${curveNote}`, cards};
   }
   if (tabKey === 'familiarity') {
     const specs = [
@@ -750,9 +795,17 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
     if (other.length) series.push(summarizeAnalyticsGroup('other', '기타', '#94a3b8', other));
     let insight = `역사 구조를 미리 아는 익숙함 집단과 관측으로 경로를 찾는 초행 집단의 ${isCumulative ? '누적 탈출 비율(%)' : `${binSize}초 구간별 탈출 비율(%)`}입니다.`;
     if (series.length >= 2 && Number.isFinite(series[0].meanS) && Number.isFinite(series[1].meanS)) {
-      const fast = series[0].meanS <= series[1].meanS ? series[0] : series[1];
-      const slow = fast === series[0] ? series[1] : series[0];
-      insight = `${fast.label}(완료 ${fast.evacPct.toFixed(1)}%, 평균 ${fast.meanS.toFixed(1)}초)과 ${slow.label}(완료 ${slow.evacPct.toFixed(1)}%, 평균 ${slow.meanS.toFixed(1)}초)의 ${isCumulative ? '누적 탈출 비교' : `${binSize}초 구간별 탈출 분포`}입니다.`;
+      const pctGap = Math.abs(series[0].evacPct - series[1].evacPct);
+      if (pctGap >= 2.0) {
+        const higher = series[0].evacPct >= series[1].evacPct ? series[0] : series[1];
+        const lower = higher === series[0] ? series[1] : series[0];
+        const pIGa = koParticle(higher.label, '이', '가');
+        insight = `${higher.label}(완료 ${higher.evacPct.toFixed(1)}%, 평균 ${higher.meanS.toFixed(1)}초)${pIGa} ${lower.label}(완료 ${lower.evacPct.toFixed(1)}%, 평균 ${lower.meanS.toFixed(1)}초)보다 최종 탈출률이 ${pctGap.toFixed(1)}%p 앞섰습니다.`;
+      } else {
+        const fast = series[0].meanS <= series[1].meanS ? series[0] : series[1];
+        const slow = fast === series[0] ? series[1] : series[0];
+        insight = formatLeadLagInsight(fast, slow);
+      }
     }
     return {duration, insight, cards: [{key: 'familiarity', title: `역사 친숙도별 ${modeLabel}`, meta: modeMeta, series}]};
   }
@@ -771,10 +824,9 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
     if (other.length) series.push(summarizeAnalyticsGroup('other', '기타', '#94a3b8', other));
     let insight = `성별 조건과 이동 속도 분포에 따른 ${isCumulative ? '누적 탈출 비율(%)' : `${binSize}초 구간별 탈출 비율(%)`}입니다.`;
     if (series.length >= 2 && Number.isFinite(series[0].meanS) && Number.isFinite(series[1].meanS)) {
-      const m = series[0], f = series[1];
-      const diff = Math.abs(f.meanS - m.meanS).toFixed(1);
-      const faster = m.meanS <= f.meanS ? m.label : f.label;
-      insight = `${faster} 집단이 평균 ${diff}초 빠르게 탈출했습니다 (${m.label} 평균 ${m.meanS.toFixed(1)}초 · ${f.label} 평균 ${f.meanS.toFixed(1)}초).`;
+      const fast = series[0].meanS <= series[1].meanS ? series[0] : series[1];
+      const slow = fast === series[0] ? series[1] : series[0];
+      insight = formatLeadLagInsight(fast, slow);
     }
     return {duration, insight, cards: [{key: 'sex', title: `성별 ${modeLabel}`, meta: modeMeta, series}]};
   }
@@ -793,7 +845,7 @@ function buildAnalyticsGroups(data, tabKey, metric = analyticsState.metric) {
   if (valid.length >= 2) {
     const fastest = [...valid].sort((a, b) => a.meanS - b.meanS)[0];
     const slowest = [...valid].sort((a, b) => b.meanS - a.meanS)[0];
-    insight = `${fastest.label}(평균 ${fastest.meanS.toFixed(1)}초)이 가장 앞서고 ${slowest.label}(평균 ${slowest.meanS.toFixed(1)}초)과 ${(slowest.meanS - fastest.meanS).toFixed(1)}초 차이를 보였습니다.`;
+    insight = formatLeadLagInsight(fastest, slowest);
   }
   return {duration, insight, cards: [{key: 'age', title: `연령대별 ${modeLabel}`, meta: modeMeta, series}]};
 }
@@ -816,6 +868,42 @@ function svgEl(tag, attrs = {}, text = '') {
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   if (text) node.textContent = text;
   return node;
+}
+function buildLinearPath(rawPts, yTop, yBottom) {
+  const yMin = Math.min(yTop, yBottom);
+  const yMax = Math.max(yTop, yBottom);
+  const clampY = y => Math.max(yMin, Math.min(yMax, y));
+  const pts = [];
+  for (const pt of rawPts || []) {
+    const x = Number(pt[0]), y = clampY(Number(pt[1]));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (!pts.length) pts.push([x, y]);
+    else if (x - pts.at(-1)[0] > 1e-6) pts.push([x, y]);
+    else pts[pts.length - 1] = [pts.at(-1)[0], y];
+  }
+  const n = pts.length;
+  if (!n) return {d: '', evalY: () => yBottom};
+  if (n === 1) {
+    const [x0, y0] = pts[0];
+    return {d: `M ${x0.toFixed(1)},${y0.toFixed(1)}`, evalY: () => y0};
+  }
+  const d = pts
+    .map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(' ');
+  const evalY = x => {
+    if (x <= pts[0][0]) return pts[0][1];
+    if (x >= pts[n - 1][0]) return pts[n - 1][1];
+    let lo = 0, hi = n - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (pts[mid][0] <= x) lo = mid;
+      else hi = mid - 1;
+    }
+    const h = pts[lo + 1][0] - pts[lo][0];
+    if (h <= 1e-6) return pts[lo][1];
+    return clampY(pts[lo][1] + ((x - pts[lo][0]) / h) * (pts[lo + 1][1] - pts[lo][1]));
+  };
+  return {d, evalY};
 }
 function positionAnalyticsTooltip(event, tooltip) {
   const pad = 14, rect = tooltip.getBoundingClientRect();
@@ -904,24 +992,23 @@ function createIntervalChartSvg(seriesList, duration, metric, compact) {
 
   for (const {s, vals} of binned) {
     const linePts = vals.map((v, i) => [sx(binCenters[i]), sy(v)]);
-    const polyPts = [
-      [linePts[0][0], sy(0)],
-      ...linePts,
-      [linePts.at(-1)[0], sy(0)],
-    ];
-    root.append(svgEl('polygon', {
-      points: polyPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
-      fill: s.color,
-      'fill-opacity': 0.1,
-    }));
-    root.append(svgEl('polyline', {
-      points: linePts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
-      fill: 'none',
-      stroke: s.color,
-      'stroke-width': compact ? 2.1 : 2.6,
-      'stroke-linejoin': 'round',
-      'stroke-linecap': 'round',
-    }));
+    const curve = buildLinearPath(linePts, sy(yMax), sy(0));
+    if (curve.d && linePts.length >= 2) {
+      const areaD = `${curve.d} L ${linePts.at(-1)[0].toFixed(1)},${sy(0).toFixed(1)} L ${linePts[0][0].toFixed(1)},${sy(0).toFixed(1)} Z`;
+      root.append(svgEl('path', {
+        d: areaD,
+        fill: s.color,
+        'fill-opacity': 0.1,
+      }));
+      root.append(svgEl('path', {
+        d: curve.d,
+        fill: 'none',
+        stroke: s.color,
+        'stroke-width': compact ? 2.1 : 2.6,
+        'stroke-linejoin': 'round',
+        'stroke-linecap': 'round',
+      }));
+    }
     for (let i = 0; i < vals.length; i++) {
       if (vals[i] <= 0) continue;
       root.append(svgEl('circle', {
@@ -1070,26 +1157,30 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
     return root;
   }
 
-  for (const s of seriesList) {
-    const pts = [[sx(0), sy(0)]];
-    let count = 0;
-    for (const t of s.evacTimes) {
-      const clampedT = Math.min(Math.max(0, t), duration);
-      const pctPrev = s.n ? (100 * count) / s.n : 0;
-      count += 1;
-      const pctNow = s.n ? (100 * count) / s.n : 0;
-      pts.push([sx(clampedT), sy(pctPrev)], [sx(clampedT), sy(pctNow)]);
+  const sampleStep = duration <= 120 ? 5 : duration <= 300 ? 10 : 15;
+  const sampleTimes = [];
+  for (let t = 0; t < duration - 1e-6; t += sampleStep) sampleTimes.push(t);
+  sampleTimes.push(duration);
+
+  const seriesCurves = seriesList.map(s => {
+    const pts = sampleTimes.map(t => {
+      const k = countEvacuatedAt(s.evacTimes, t);
+      const pct = s.n ? (100 * k) / s.n : 0;
+      return [sx(t), sy(pct)];
+    });
+    const curve = buildLinearPath(pts, sy(100), sy(0));
+    if (curve.d) {
+      root.append(svgEl('path', {
+        d: curve.d,
+        fill: 'none',
+        stroke: s.color,
+        'stroke-width': compact ? 2.2 : 2.8,
+        'stroke-linejoin': 'round',
+        'stroke-linecap': 'round',
+      }));
     }
-    const finalPct = s.n ? (100 * count) / s.n : 0;
-    pts.push([sx(duration), sy(finalPct)]);
-    root.append(svgEl('polyline', {
-      points: pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
-      fill: 'none',
-      stroke: s.color,
-      'stroke-width': compact ? 2.2 : 2.8,
-      'stroke-linejoin': 'round',
-    }));
-  }
+    return {s, curve};
+  });
 
   if (state.time > 0 && state.time <= duration) {
     const curX = sx(state.time);
@@ -1129,11 +1220,11 @@ function createCumulativePctChartSvg(seriesList, duration, compact) {
     const tooltip = $('analyticsTooltip');
     if (!tooltip) return;
     const rows = [];
-    seriesList.forEach((s, idx) => {
+    seriesCurves.forEach(({s, curve}, idx) => {
       const k = countEvacuatedAt(s.evacTimes, t);
       const pct = s.n ? (100 * k) / s.n : 0;
       dots[idx].setAttribute('cx', String(xPos));
-      dots[idx].setAttribute('cy', String(sy(pct)));
+      dots[idx].setAttribute('cy', String(curve.evalY(xPos)));
       dots[idx].setAttribute('visibility', 'visible');
       rows.push({s, k, pct});
     });

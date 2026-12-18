@@ -23,6 +23,7 @@ STAGED_FDS='gaehwasan_stair_fire_20261106_peak50_500s'
 
 class SavedRunRequest(StationRequest):
     scenario_id:Literal['gaehwasan','gaehwasan_stair_fire']='gaehwasan'
+    population_id:str|None=None
 
 
 def read(path):return json.loads(Path(path).read_bytes())
@@ -54,7 +55,7 @@ def prepare_inputs(root,output,request):
     from persona_evac.integration.fire_scenarios import build_fire_scenario
     from persona_evac.integration.fds_environment import geometry_hash
     root,output=Path(root),Path(output)
-    source_path,config_path=population_input_paths(output/'gaehwasan/persona_source.json',root/'configs/scenarios/gaehwasan.json',request.agent_count)
+    source_path,config_path=population_input_paths(output/'gaehwasan/persona_source.json',root/'configs/scenarios/gaehwasan.json',request.agent_count,population_id=request.population_id)
     config=read(config_path)
     if config.get('simulation_enabled') is False:raise ValueError('계산 보류 설정을 먼저 해제해야 합니다.')
     source=read(source_path)
@@ -149,9 +150,14 @@ def create_run(root,output,request):
                 if digest!=sha(root/relative):raise ValueError('복사 중 소스가 변경됐습니다. 새로 계산을 시작해 주세요.')
                 snapshots[str(relative).replace('\\','/')]=digest
         # 프로필 캐시와 모델 실행 설정만 별도 복제한다. 기존 결과와 판단 캐시는 건드리지 않는다.
-        runtime=run/'runtime_output';runtime.mkdir()
+        runtime=run/'rt';runtime.mkdir()
         profiles=output/'gaehwasan/private_profile_cache'
-        if profiles.exists():shutil.copytree(profiles,runtime/'gaehwasan/private_profile_cache')
+        if profiles.exists():
+            from persona_evac.persona.experimental_profile import ExperimentalProfiles
+            method=request.profile_method or ('full_persona' if request.behavior_mode=='gemma' else 'keyword_candidates')
+            version=ExperimentalProfiles(profiles,method=method).version
+            selected_profiles=profiles/version
+            if selected_profiles.exists():shutil.copytree(selected_profiles,runtime/'gaehwasan/private_profile_cache'/version)
         settings=output/'ollama/runtime_config.json'
         if settings.exists():
             (runtime/'ollama').mkdir();shutil.copy2(settings,runtime/'ollama/runtime_config.json')
@@ -172,7 +178,7 @@ def create_run(root,output,request):
 def launch_worker(run):
     run=Path(run).resolve();workspace=run/'workspace'
     env={**os.environ,'PYTHONPATH':os.pathsep.join([str(workspace/'src'),str(workspace)]),
-         'PERSONA_EVAC_OUTPUT':str(run/'runtime_output'),'PERSONA_EVAC_DECISION_CACHE':str(run/'decision_cache')}
+         'PERSONA_EVAC_OUTPUT':str(run/'rt'),'PERSONA_EVAC_DECISION_CACHE':str(run/'decision_cache')}
     flags={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {'start_new_session':True}
     with (run/'worker.log').open('ab') as log:
         return subprocess.Popen([sys.executable,'-u','-B',str(workspace/'scripts/run_station_simulation.py'),
@@ -246,7 +252,7 @@ def execute_worker(run):
                 for name,digest in manifest['fds_sha256'].items():
                     if sha(Path(manifest['fds']['directory'])/name)!=digest:raise ValueError('FDS 자료가 변경됐습니다.')
                 field=FireField(config,Path(manifest['fds']['directory']),run/'inputs/gaehwasan.fds')
-            physical_settings={k:v for k,v in request.model_dump().items() if k!='scenario_id'}
+            physical_settings={k:v for k,v in request.model_dump().items() if k not in {'scenario_id','population_id'}}
             physical=StationRequest.model_validate(physical_settings)
             stream=ProgressStream(sys.stdout,run,state)
             with redirect_stdout(stream),redirect_stderr(stream):result=simulate(source,config,physical,fire_field=field)

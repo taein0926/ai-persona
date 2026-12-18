@@ -30,6 +30,17 @@ def point(node):
     return (node["x"], node["y"])
 
 
+def _area_spot_clear(area, pos):
+    prev = area.get("prev_positions", {})
+    for a in area["sim"].agents():
+        if math.dist(pos, a.position) < PORTAL_CLEARANCE:
+            return False
+        prev_pos = prev.get(a.id)
+        if prev_pos is not None and math.dist(pos, prev_pos) < 2 * RADIUS + 1e-6:
+            return False
+    return True
+
+
 def connector_occupants(runtime, connectors):
     """Snapshot membership before movement; retain runtime order for distance ties."""
     occupants = {sid: [] for sid in connectors}
@@ -814,7 +825,7 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
                 raise ValueError(f"{sid}: 계단 진입점이 보행 공간 안에 없습니다")
             stages[sid] = lanes[sid][0][:2]
             s["active_entry_lanes"] = len(lanes[sid])
-        areas[name] = {"sim": sim, "geometry": geom, "center_geometry": center_geometry, "stages": stages, "lanes": lanes}
+        areas[name] = {"sim": sim, "geometry": geom, "center_geometry": center_geometry, "stages": stages, "lanes": lanes, "prev_positions": {}}
     agents = deepcopy(base["agents"])
     c["population"] = {
         "count": len(agents),
@@ -885,6 +896,7 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
         request.experiment_seed,
         c,
         profile_method=request.profile_method,
+        enable_overtaking=request.enable_overtaking,
     )
     decision_provider = private.provider
     minds = private.minds
@@ -911,10 +923,13 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
         )
     ]
     classification_assumptions=list(PRIVATE_POLICY['assumptions'])
-    if private.profiles_provider.method=='full_persona':
+    if private.profiles_provider.method in {'full_persona','full_persona_v4'}:
         classification_assumptions[0]='6개 성향은 실험용 가정이며 실제 성격·위기 대응 능력의 측정값이 아닙니다.'
         classification_assumptions[1]='페르소나 전체를 LLM이 해석해 여섯 성향의 등급과 판단 근거만 생성합니다. 후속 상황 판단에는 성향 등급만 전달합니다. 타인 추종성은 본인이 관측한 이동 방향에만 적용합니다.'
-    classification_assumptions[-1]='추월 적극성에 따른 의도적 추월은 사용하지 않습니다. 정체 해소용 국소 우회와 실제 앞지름 집계는 유지합니다.'
+    if request.enable_overtaking:
+        classification_assumptions[-1]='추월 적극성이 높거나 보통인 경우, 전방 느린 보행자와 좌우 여유 공간이 관측되면 물리 충돌·벽 이격을 유지하며 국소 추월 기동을 수행합니다.'
+    else:
+        classification_assumptions[-1]='추월 적극성에 따른 의도적 추월은 사용하지 않습니다. 정체 해소용 국소 우회와 실제 앞지름 집계는 유지합니다.'
     from persona_evac.llm.baseline_profile import POLICY as BASELINE_POLICY
     if any(((a.get('provenance') or {}).get('mapping') or {}).get('policy') == BASELINE_POLICY for a in agents):
         classification_assumptions[5]='역사 친숙도는 LLM이 페르소나 전체 문맥에서 초행·구조에 익숙함으로 분류합니다. 익숙한 사람은 실제 역 모델의 모든 계단 위치·층 연결을 기억하지만 현재 위험·혼잡·통행 상태나 전체 보행 경로는 제공받지 않습니다.'
@@ -931,8 +946,7 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
         # 예약 몸체는 수신 엔진 안에 이미 존재한다. 주변 사람이 신규 삽입
         # 여유(.52m) 안으로 다가와도 몸체 재사용에는 추가 공간이 필요 없다.
         # 이 검사를 반복하면 예약 몸체와 출구 앞 사람이 서로 막고 멈춘다.
-        if not reserved and any(math.dist(pos, a.position) < 2 * RADIUS + 0.08
-                                for a in area["sim"].agents()):
+        if not reserved and not _area_spot_clear(area, pos):
             return False
         goal = pos
         stage = area["sim"].add_waypoint_stage(pos, 0.2)
@@ -941,7 +955,12 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
             jid=reserved['jid'];area['sim'].switch_agent_journey(jid,journey,stage)
             r.pop('landing_guard')
         else:
-            jid = area["sim"].add_agent(parameters(pos, journey, stage, r["agent"]["desired_speed_mps"]))
+            try:
+                jid = area["sim"].add_agent(parameters(pos, journey, stage, r["agent"]["desired_speed_mps"]))
+            except RuntimeError as exc:
+                if "Model constraint violation" in str(exc):
+                    return False
+                raise
         r.update(area=area_name, jid=jid, target=target, pos=pos, goal=goal, goal_stage=stage)
         r["motion_samples"] = deque([(now, pos)], maxlen=21)
         r['recovery_samples'] = deque([(now,tuple(pos))],maxlen=61)
@@ -954,10 +973,15 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
     def reserve_landing(r,dest):
         area=areas[dest['area']];pos=point(dest)
         if not area['center_geometry'].covers(Point(pos)):return False
-        if any(math.dist(pos,a.position)<2*RADIUS+.08 for a in area['sim'].agents()):return False
+        if not _area_spot_clear(area,pos):return False
         stage=area['sim'].add_waypoint_stage(pos,.07)
         journey=area['sim'].add_journey(jps.JourneyDescription([stage]))
-        jid=area['sim'].add_agent(parameters(pos,journey,stage,0.))
+        try:
+            jid=area['sim'].add_agent(parameters(pos,journey,stage,0.))
+        except RuntimeError as exc:
+            if 'Model constraint violation' in str(exc):
+                return False
+            raise
         r['landing_guard']={'area':dest['area'],'jid':jid,'position':pos}
         return True
 
@@ -1253,7 +1277,7 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
                 r["agent"]["decision_wait_s"] += DT
             speed = r["agent"]["desired_speed_mps"]
             if r["action"] == "hurry" or r.get("pace") == "hurry":
-                speed = min(2.2, speed * 1.35)
+                speed = max(speed, min(3.0, speed * 1.18))
             if fire:
                 hazard = fire.sample(r["floor"], r["pos"], now)
                 speed *= hazard["speed_factor"]
@@ -1293,7 +1317,14 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
                 update_stall_state(r,now)
                 movement_allowed=area['sim'].agent(r['jid']).model.desired_speed>0 and not r.get('navigation_blocked')
                 wall_retry=(r.get('movement_block_reason')=='route_unavailable' and bool(r.get('blocked_motion_target')))
-                if not r['passing'] and (movement_allowed or wall_retry) and now-r['stall_since']>recovery_wait_s(r) and now>=r['yield_after']:
+                overtake_level=(private.minds[aid].profile.get('traits',{}).get('overtaking_tendency',{}).get('level','low'))
+                overtake_ready=(request.enable_overtaking and movement_allowed and not r.get('goal_is_portal')
+                                and now-r.get('last_overtake_try_s',-10.)>=2.
+                                and (r.get('pace')=='overtake' or overtake_level=='high'
+                                     or (overtake_level=='normal' and r.get('observed_speed_mps',r['intended_walk_speed'])<r['intended_walk_speed']*.68))
+                                and r.get('observed_speed_mps',r['intended_walk_speed'])<r['intended_walk_speed']*.80)
+                if not r['passing'] and (movement_allowed or wall_retry) and (now-r['stall_since']>recovery_wait_s(r) or overtake_ready) and now>=r['yield_after']:
+                    if overtake_ready:r['last_overtake_try_s']=now
                     helper_sim, helper_geom = private.visible_helper(r, now)
                     points = None
                     blocker_ids=[]
@@ -1339,6 +1370,7 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
         for r in runtime.values():
             update_manoeuvre(r,now)
         for area in areas.values():
+            area["prev_positions"] = {a.id: tuple(a.position) for a in area["sim"].agents()}
             area["sim"].iterate()
         for aid, old in before.items():
             r = runtime[aid]
@@ -1506,7 +1538,7 @@ def simulate(source, config, request, decision_provider=None, *, fire_field=None
     )
     base["performance"] = {
         "wall_time_s": time.perf_counter() - wall_started,
-        "profile_preparation_wall_s": private.profiles_provider.wall_s,
+        "profile_preparation_wall_s": getattr(private.profiles_provider, "wall_s", 0.0),
         "decision_workers": private.decision_workers,
         "decision_prompt_batch_size": getattr(decision_provider,"prompt_batch_size",None),
         "decision_batch_wall_s": private.decision_wall_s,

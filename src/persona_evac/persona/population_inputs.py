@@ -11,14 +11,15 @@ def file_hash(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def population_input_paths(source_path, config_path, count):
+def population_input_paths(source_path, config_path, count, population_id=None):
     source_path, config_path = Path(source_path), Path(config_path)
     base = json.loads(source_path.read_bytes())
-    directory = source_path.parent / 'populations' / '200'
+    pop_dir = population_id or '200'
+    directory = source_path.parent / 'populations' / pop_dir
     try:
         report_path = directory / 'preparation.json'
         report = json.loads(report_path.read_bytes()) if report_path.exists() else {}
-        if count <= len(base['variants']['C']) and not report.get('use_for_all_counts'):
+        if population_id is None and count <= len(base['variants']['C']) and not report.get('use_for_all_counts'):
             return source_path, config_path
         if report['status'] != 'prepared_not_run' or not count <= report['count']:
             raise ValueError('요청 인원의 사전 준비가 완료되지 않았습니다.')
@@ -33,7 +34,7 @@ def population_input_paths(source_path, config_path, count):
                 raise ValueError('사전 준비 파일 경로가 올바르지 않습니다.')
             if file_hash(directory / relative) != expected:
                 raise ValueError(f'200명 사전 준비 파일의 해시가 다릅니다: {name}')
-        return directory / 'persona_source.json', (config_path if count <= len(base['variants']['C'])
+        return directory / 'persona_source.json', (config_path if population_id is None and count <= len(base['variants']['C'])
                                                    else directory / 'scenario.json')
     except (OSError, KeyError, TypeError) as exc:
         raise ValueError('200명 사전 입력이 없습니다. prepare_population_200.py를 실행하세요.') from exc

@@ -249,7 +249,7 @@ class NativePassage:
             bent=BentPath(path) if has_horizontal_turn(path) else None
             geometry,_,_=_native_branch_domain(tuple(tuple(p) for p in path),width)
             sim=simulation_factory(geometry)
-            self.branches.append({'sim':sim,'path':path,'prepared_path':prepared,'length':length,'stages':{},'bent_path':bent})
+            self.branches.append({'sim':sim,'path':path,'prepared_path':prepared,'length':length,'stages':{},'bent_path':bent,'prev_positions':{}})
         # Register all exit targets without creating passengers or advancing time.
         import jupedsim as jps
         for lane,spec in enumerate(connector['native_lane_specs']):
@@ -299,7 +299,14 @@ class NativePassage:
             else:end=(entry[0]+ENTRY_TRANSITION_M,entry[1])
             corridor=LineString([entry,end])
             if any(corridor.distance(Point(a.position))<gap for a in branch['sim'].agents()):return False
-        return all(math.dist(entry,a.position)>=gap for a in branch['sim'].agents())
+        prev = branch.get('prev_positions', {})
+        for a in branch['sim'].agents():
+            if math.dist(entry, a.position) < gap:
+                return False
+            prev_pos = prev.get(a.id)
+            if prev_pos is not None and math.dist(entry, prev_pos) < 2 * self.radius + 1e-6:
+                return False
+        return True
 
     def enter(self,agent_id,lane,speed,position=None):
         if agent_id in self.occupants or not self.can_enter(lane,position):return False
@@ -320,7 +327,12 @@ class NativePassage:
             route=jps.JourneyDescription(stages)
             for a,b in zip(stages,stages[1:]):route.set_transition_for_stage(a,jps.Transition.create_fixed_transition(b))
             journey=branch['sim'].add_journey(route);stage=first
-        jid=branch['sim'].add_agent(self.parameters(entry,journey,stage,speed))
+        try:
+            jid=branch['sim'].add_agent(self.parameters(entry,journey,stage,speed))
+        except RuntimeError as exc:
+            if 'Model constraint violation' in str(exc):
+                return False
+            raise
         self.occupants[agent_id]=(lane,jid)
         if position is not None:
             model=branch['sim'].agent(jid).model
@@ -409,4 +421,5 @@ class NativePassage:
                         # 출구 예약 전에는 목표를 지나쳐 되돌아오지 않고 앞에서 멈춘다.
                         remaining=branch['length']-.16-actor.position[0]
                         actor.model.desired_speed=min(actor.model.desired_speed,max(0.,remaining/.05))
+            branch['prev_positions'] = {a.id: tuple(a.position) for a in branch['sim'].agents()}
             branch['sim'].iterate()
