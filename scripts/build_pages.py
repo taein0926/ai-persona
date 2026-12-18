@@ -213,7 +213,7 @@ def render_site(root, output, compressed, manifest, source_revision, alternate_b
     behavior = 'off' if manifest.get('behavior_mode') == 'off' else 'gemma'
     behavior_label = '기본 이동' if behavior == 'off' else (manifest.get('behavior_model') or ('gemma4:e4b-it-q8_0' if has_alternates else '저장된 개인별 판단'))
     if has_alternates:
-        counts = sorted({count, *(int(alt['summary']['count']) for alt in manifest.get('alternates', []))})
+        counts = [count] + sorted({int(alt['summary']['count']) for alt in manifest.get('alternates', [])} - {count})
         agent_options = ''.join(
             f'<option value="{c}"{" selected" if c == count else ""}>{c}명</option>'
             for c in counts

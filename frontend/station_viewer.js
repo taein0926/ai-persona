@@ -395,6 +395,13 @@ function updateCalculationMessage() {
   $('message').title = previewOnly?'역사 구조를 먼저 표시하고 저장된 이동·연기·판단 기록을 불러오고 있습니다.':customStationReplay()?state.data.scenario.fire?.notice||state.data.scenario.name:state.dirty?'':savedReplay?'선택한 설정으로 계산해 저장한 결과입니다. 저장된 이동·연기·판단 기록을 재생합니다.':state.data?.backend_notice||'';
 }
 function showResults(data) {
+  const mapOnlyPreview = !!(data.artifact_status?.preview_only && data.artifact_status?.skip_stale_summary);
+  if (mapOnlyPreview) {
+    playbackFrame = null; state.liveStatsKey = null; resetPrivatePlayback(data);
+    stop(); state.data = { ...data, agents: [] }; state.hasResults = false; state.time = 0; state.inspectorKey = null;
+    state.dirty = false; updateCalculationMessage(); buildMap();
+    return;
+  }
   playbackFrame=null;state.liveStatsKey=null;resetPrivatePlayback(data);
   stop(); state.data = data; state.hasResults=!!data.summary; state.time = 0;state.inspectorKey=null;
   state.inspectorKey=null;state.overtakesByAgent=new Map();
@@ -548,6 +555,7 @@ async function load(payload) {
     if(replayPromise){
       if(response.ok){
         const preview=await response.json();
+        if(historyRun)preview.artifact_status={...preview.artifact_status,skip_stale_summary:true};
         showResults(preview);
       }
       response=await replayPromise;
