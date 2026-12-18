@@ -90,23 +90,27 @@ test('결과 그래프 기본 모드는 누적이며 HTML 토글 기본 상태�
   const cumIdx=htmlText.indexOf('data-analytics-metric="cumulative" aria-pressed="true"');
   const pctIdx=htmlText.indexOf('data-analytics-metric="pct" aria-pressed="false"');
   assert.ok(cumIdx>=0&&pctIdx>cumIdx);
-  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-step-zoom-1'));
+  assert.ok(htmlText.includes('/station_viewer.js?v=20261218-step-zoom-2'));
 });
 
-test('첫 탈출 직전부터 X축을 자동 확대하고 짧은 실행은 0초부터 시작한다',()=>{
+test('첫 탈출 직전부터 마지막 탈출 직후까지 X축을 자동 확대하고 짧은 실행은 전체 구간을 표시한다',()=>{
   const ctx=analyticsFixture();
   assert.equal(ctx.analyticsChartStartSeconds([],240),0);
   assert.equal(ctx.analyticsChartStartSeconds([{evacuation_time_s:15}],240),0);
   assert.equal(ctx.analyticsChartStartSeconds([{evacuation_time_s:91.8},{evacuation_time_s:150}],240),80);
   assert.equal(ctx.analyticsChartStartSeconds([{evacTimes:[94.0,120.0]},{evacTimes:[113.7]}],240),80);
+  assert.equal(ctx.analyticsChartEndSeconds([],240,0),240);
+  assert.equal(ctx.analyticsChartEndSeconds([{evacuation_time_s:185.7}],240,80),200);
+  assert.equal(ctx.analyticsChartEndSeconds([{evacuation_time_s:228.7}],240,80),240);
   const built=ctx.buildAnalyticsGroups({
     agents:[
       {evacuation_time_s:91.8,persona:{sex:'남자',age:25},familiarity:{level:'familiar'},experimental_profile:{traits:{overtaking_tendency:{level:'high'}}}},
-      {evacuation_time_s:150.0,persona:{sex:'여자',age:65},familiarity:{level:'first_visit'},experimental_profile:{traits:{overtaking_tendency:{level:'low'}}}},
+      {evacuation_time_s:185.7,persona:{sex:'여자',age:65},familiarity:{level:'first_visit'},experimental_profile:{traits:{overtaking_tendency:{level:'low'}}}},
     ],
     termination:{requested_duration_s:240},
   },'traits','cumulative');
   assert.equal(built.xMin,80);
+  assert.equal(built.xMax,200);
   assert.equal(built.duration,240);
 });
 
